@@ -31,7 +31,6 @@ import {
   SunMedium,
   Moon,
   Search,
-  Calendar,
   CheckCircle2,
   Clock,
   ArrowRight,
@@ -157,7 +156,6 @@ export default function AvailabilityCalendarPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
-  const dateInputRef = useRef<HTMLInputElement>(null);
 
   // Booking Modal State
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
@@ -665,12 +663,12 @@ export default function AvailabilityCalendarPage() {
                 }
               }}
               placeholder="Search date (e.g. 15 Jan, 2027-01-13) or customer..."
-              className="w-full rounded-xl border border-[#d6cec3] bg-white/90 py-1.5 pl-9 pr-16 text-xs text-[#1f2421] placeholder-[#7a6f60] focus:border-[#1e382b] focus:ring-1 focus:ring-[#1e382b]/30 focus:outline-none transition shadow-2xs font-medium"
+              className="w-full rounded-xl border border-[#d6cec3] bg-white/90 py-1.5 pl-9 pr-8 text-xs text-[#1f2421] placeholder-[#7a6f60] focus:border-[#1e382b] focus:ring-1 focus:ring-[#1e382b]/30 focus:outline-none transition shadow-2xs font-medium"
             />
 
-            {/* Quick Picker & Clear Buttons */}
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-              {searchQuery && (
+            {/* Clear Button */}
+            {searchQuery && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -682,37 +680,8 @@ export default function AvailabilityCalendarPage() {
                 >
                   <X className="h-3 w-3" />
                 </button>
-              )}
-              {/* Native Date Picker Trigger */}
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    dateInputRef.current?.showPicker();
-                  } catch {
-                    dateInputRef.current?.focus();
-                  }
-                }}
-                className="rounded-lg p-1 text-[#7a6f60] hover:text-[#1e382b] hover:bg-[#ebe3d7] transition cursor-pointer"
-                title="Pick specific date"
-              >
-                <Calendar className="h-3.5 w-3.5" />
-              </button>
-              <input
-                ref={dateInputRef}
-                type="date"
-                className="sr-only"
-                onChange={(e) => {
-                  if (e.target.value) {
-                    const picked = parseISO(e.target.value);
-                    if (isValid(picked)) {
-                      selectDateAndJump(picked);
-                      setSearchDropdownOpen(true);
-                    }
-                  }
-                }}
-              />
-            </div>
+              </div>
+            )}
           </div>
 
           {/* Floating Dropdown Results: Checks Date Availability Live */}
@@ -873,7 +842,7 @@ export default function AvailabilityCalendarPage() {
                   <p className="font-semibold text-[#1f2421]">No date or booking found</p>
                   <p className="text-[11px] mt-1 text-[#7a6f60]">
                     Try typing e.g. <span className="font-mono font-bold text-[#1e382b]">"15 Jan"</span>,{" "}
-                    <span className="font-mono font-bold text-[#1e382b]">"2027-01-13"</span>, or click the calendar icon to pick a date.
+                    <span className="font-mono font-bold text-[#1e382b]">"2027-01-13"</span>, or a customer name.
                   </p>
                 </div>
               )}
