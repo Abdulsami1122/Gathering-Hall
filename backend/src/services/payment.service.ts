@@ -1,5 +1,5 @@
 import { prisma } from "../config/prisma.js";
-import { PaymentMethod, PaymentStatus, Role } from "@prisma/client";
+import { BookingStatus, PaymentMethod, PaymentStatus, Role } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
 
 export class PaymentService {
@@ -37,20 +37,21 @@ export class PaymentService {
       throw new Error("Access denied: You do not own the hall for this booking.");
     }
 
-    // Calculate current completed payments
+    // Calculate current completed payments & waived discounts
     const currentPaid = booking.payments.reduce((acc, p) => acc + Number(p.amount), 0);
+    const currentWaived = Number(booking.waivedAmount || 0);
     const total = Number(booking.totalAmount);
     const newTotalPaid = currentPaid + data.amount;
 
-    // Prevent overpayment
-    if (newTotalPaid > total) {
-      const maxAllowed = total - currentPaid;
+    // Prevent overpayment (taking waived discount into account)
+    const maxAllowed = Math.max(0, total - currentPaid - currentWaived);
+    if (data.amount > maxAllowed) {
       throw new Error(
         `Overpayment not allowed: Remaining balance is ${maxAllowed}. You cannot pay ${data.amount}.`
       );
     }
 
-    const newRemaining = total - newTotalPaid;
+    const newRemaining = Math.max(0, total - newTotalPaid - currentWaived);
 
     let parsedPaymentDate = new Date();
     if (data.paymentDate) {
@@ -140,6 +141,9 @@ export class PaymentService {
               eventDate: true,
               totalAmount: true,
               advanceAmount: true,
+              waivedAmount: true,
+              waiveReason: true,
+              waivedAt: true,
               remainingAmount: true,
               status: true,
               notes: true,
@@ -187,13 +191,14 @@ export class PaymentService {
         data: { status: PaymentStatus.REFUNDED, notes: `Refunded: ${reason}` },
       });
 
-      // Recalculate booking remaining balance
+      // Recalculate booking remaining balance (preserving waived discount)
       const allActivePayments = await tx.payment.findMany({
         where: { bookingId: payment.bookingId, status: PaymentStatus.COMPLETED },
       });
       const totalPaid = allActivePayments.reduce((acc, p) => acc + Number(p.amount), 0);
+      const currentWaived = Number(payment.booking.waivedAmount || 0);
       const total = Number(payment.booking.totalAmount);
-      const remaining = total - totalPaid;
+      const remaining = Math.max(0, total - totalPaid - currentWaived);
 
       await tx.booking.update({
         where: { id: payment.bookingId },
@@ -216,6 +221,113 @@ export class PaymentService {
     });
 
     return refunded;
+  }
+
+  /**
+   * Waive remaining balance (or part of it) with a reason (e.g., Customer Discount).
+   * IMPORTANT: Waived amounts are stored separately in waivedAmount/waiveReason
+   * and are NEVER counted as received payments (no Payment row created, advanceAmount unchanged).
+   */
+  async waiveRemainingBalance(
+    data: { bookingId: string; amount?: number; reason: string },
+    user: AuthPayload
+  ) {
+    const cleanReason = (data.reason || "").trim();
+    if (!cleanReason) {
+      throw new Error("A reason is required to waive the remaining balance (e.g., Customer Discount).");
+    }
+
+    const booking = await prisma.booking.findUnique({
+      where: { id: data.bookingId },
+      include: {
+        hall: true,
+        payments: {
+          where: { status: PaymentStatus.COMPLETED },
+        },
+      },
+    });
+
+    if (!booking || booking.isDeleted) {
+      throw new Error("Booking not found.");
+    }
+
+    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+      throw new Error("Access denied: You do not own the hall for this booking.");
+    }
+
+    if (booking.status === BookingStatus.CANCELLED || booking.status === BookingStatus.BLOCKED) {
+      throw new Error(`Cannot waive balance for a ${booking.status.toLowerCase()} booking.`);
+    }
+
+    const total = Number(booking.totalAmount);
+    const totalPaid =
+      booking.payments.length > 0
+        ? booking.payments.reduce((acc, p) => acc + Number(p.amount), 0)
+        : Number(booking.advanceAmount || 0);
+    const currentWaived = Number(booking.waivedAmount || 0);
+    const currentRemaining = Math.max(0, total - totalPaid - currentWaived);
+
+    if (currentRemaining <= 0) {
+      throw new Error("This booking has no remaining balance to waive. It is already fully settled.");
+    }
+
+    const waiveAmt = data.amount !== undefined ? Number(data.amount) : currentRemaining;
+    if (isNaN(waiveAmt) || waiveAmt <= 0) {
+      throw new Error("Waive amount must be greater than zero.");
+    }
+    if (waiveAmt > currentRemaining) {
+      throw new Error(`Cannot waive PKR ${waiveAmt.toLocaleString()} because remaining balance is only PKR ${currentRemaining.toLocaleString()}.`);
+    }
+
+    const newWaivedTotal = currentWaived + waiveAmt;
+    const newRemaining = Math.max(0, total - totalPaid - newWaivedTotal);
+    const combinedReason = booking.waiveReason
+      ? `${booking.waiveReason}; ${cleanReason}`
+      : cleanReason;
+
+    const updatedBooking = await prisma.$transaction(async (tx) => {
+      const updated = await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          waivedAmount: newWaivedTotal,
+          waiveReason: combinedReason,
+          waivedAt: new Date(),
+          remainingAmount: newRemaining,
+        },
+        include: {
+          hall: { select: { id: true, name: true, city: true } },
+          payments: { orderBy: { createdAt: "desc" } },
+        },
+      });
+
+      await tx.bookingHistory.create({
+        data: {
+          bookingId: booking.id,
+          action: "BALANCE_WAIVED",
+          performedBy: user.userId,
+          notes: `Waived PKR ${waiveAmt.toLocaleString()} (${cleanReason}) by ${user.name}. Remaining balance is now PKR ${newRemaining.toLocaleString()}.`,
+        },
+      });
+
+      return updated;
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: user.userId,
+        action: "BOOKING_BALANCE_WAIVED",
+        details: {
+          bookingId: booking.id,
+          bookingNumber: booking.bookingNumber,
+          waivedAmount: waiveAmt,
+          totalWaivedAmount: newWaivedTotal,
+          reason: cleanReason,
+          newRemaining,
+        },
+      },
+    });
+
+    return updatedBooking;
   }
 }
 

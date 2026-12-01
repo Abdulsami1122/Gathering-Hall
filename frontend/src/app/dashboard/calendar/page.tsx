@@ -2015,12 +2015,26 @@ export default function AvailabilityCalendarPage() {
                         Math.max(
                           0,
                           (fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0) -
-                            (fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0)
+                            (fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0) -
+                            (fullBookingData?.waivedAmount ?? viewBookingEvent.waivedAmount ?? 0)
                         )
                       ).toLocaleString()}
                     </p>
                   </div>
                 </div>
+                {Number(fullBookingData?.waivedAmount ?? viewBookingEvent.waivedAmount ?? 0) > 0 && (
+                  <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-1.5 flex items-center justify-between text-[11px] text-amber-900">
+                    <span>
+                      Waived Discount
+                      {(fullBookingData?.waiveReason || viewBookingEvent.waiveReason)
+                        ? ` (${fullBookingData?.waiveReason || viewBookingEvent.waiveReason})`
+                        : ""}
+                    </span>
+                    <span className="font-bold">
+                      - PKR {Number(fullBookingData?.waivedAmount ?? viewBookingEvent.waivedAmount ?? 0).toLocaleString()}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Special Notes (if any) */}

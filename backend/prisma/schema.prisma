@@ -135,7 +135,10 @@ model Booking {
   status           BookingStatus   @default(HOLD)
   totalAmount      Decimal         @db.Decimal(12, 2)
   advanceAmount    Decimal         @default(0) @db.Decimal(12, 2)
+  waivedAmount     Decimal         @default(0) @db.Decimal(12, 2)
   remainingAmount  Decimal         @db.Decimal(12, 2)
+  waiveReason      String?
+  waivedAt         DateTime?
   holdExpiresAt    DateTime?
   commissionRate   Decimal         @default(0) @db.Decimal(5, 2)
   commissionAmount Decimal         @default(0) @db.Decimal(12, 2)

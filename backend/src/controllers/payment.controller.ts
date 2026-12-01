@@ -47,6 +47,19 @@ export class PaymentController {
       next(err);
     }
   }
+
+  async waiveRemaining(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const booking = await paymentService.waiveRemainingBalance(req.body, req.user);
+      apiSuccess(res, { booking }, "Remaining balance waived successfully");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
 }
 
 export const paymentController = new PaymentController();

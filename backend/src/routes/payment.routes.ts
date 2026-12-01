@@ -2,7 +2,7 @@ import { Router } from "express";
 import { paymentController } from "../controllers/payment.controller.js";
 import { authenticate, requireRole } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
-import { createPaymentSchema } from "../validators/payment.validator.js";
+import { createPaymentSchema, waiveRemainingSchema } from "../validators/payment.validator.js";
 import { Role } from "@prisma/client";
 
 const router = Router();
@@ -11,6 +11,10 @@ router.use(authenticate, requireRole([Role.SUPER_ADMIN, Role.HALL_OWNER]));
 
 router.post("/", validate(createPaymentSchema), (req, res, next) =>
   paymentController.addPayment(req, res, next)
+);
+
+router.post("/waive", validate(waiveRemainingSchema), (req, res, next) =>
+  paymentController.waiveRemaining(req, res, next)
 );
 
 router.get("/", (req, res, next) => paymentController.getAll(req, res, next));

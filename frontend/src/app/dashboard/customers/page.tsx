@@ -113,6 +113,8 @@ export default function OwnerCustomersPage() {
 
   const activeCustomer = ledgerData?.customer;
   const activeLedger = ledgerData?.ledger || {
+    totalGrossBilled: ledgerData?.totalBilled || 0,
+    totalWaived: 0,
     totalBilled: ledgerData?.totalBilled || 0,
     totalPaid: ledgerData?.totalPaid || 0,
     totalRemaining: ledgerData?.remainingBalance || 0,
@@ -571,10 +573,10 @@ export default function OwnerCustomersPage() {
                   </div>
 
                   {/* Financial Statement Bar */}
-                  <div className="grid grid-cols-3 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
-                        Total Invoiced
+                        Net Invoiced
                       </span>
                       <p className="font-serif text-xl sm:text-2xl mt-0.5">
                         PKR {activeLedger.totalBilled.toLocaleString()}
@@ -582,10 +584,18 @@ export default function OwnerCustomersPage() {
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
-                        Advance Paid
+                        Cash Paid
                       </span>
                       <p className="font-serif text-xl sm:text-2xl text-emerald-300 mt-0.5">
                         PKR {activeLedger.totalPaid.toLocaleString()}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Waived Discount
+                      </span>
+                      <p className="font-serif text-xl sm:text-2xl text-amber-300 mt-0.5">
+                        PKR {Number(activeLedger.totalWaived || 0).toLocaleString()}
                       </p>
                     </div>
                     <div>
@@ -648,6 +658,11 @@ export default function OwnerCustomersPage() {
 
                                 <td className="px-4 py-3 text-right font-bold text-[#1f2421]">
                                   PKR {Number(b.totalAmount || 0).toLocaleString()}
+                                  {Number(b.waivedAmount || 0) > 0 && (
+                                    <span className="block text-[10px] font-semibold text-amber-700">
+                                      Waived: -{Number(b.waivedAmount).toLocaleString()}
+                                    </span>
+                                  )}
                                 </td>
 
                                 <td className="px-4 py-3 text-right font-semibold text-[#1f2421]">
@@ -900,13 +915,21 @@ export default function OwnerCustomersPage() {
                   <div className="flex justify-end mb-8">
                     <div className="w-72 rounded-xl bg-[#faf7f2] border border-[#e5ded4] p-4 text-xs space-y-2">
                       <div className="flex justify-between">
-                        <span className="text-[#7a6f60]">Gross Invoiced:</span>
+                        <span className="text-[#7a6f60]">Gross Agreed Rent:</span>
                         <span className="font-bold text-[#1f2421]">
-                          PKR {activeLedger.totalBilled.toLocaleString()}
+                          PKR {(activeLedger.totalGrossBilled ?? activeLedger.totalBilled).toLocaleString()}
                         </span>
                       </div>
+                      {Number(activeLedger.totalWaived || 0) > 0 && (
+                        <div className="flex justify-between text-amber-800">
+                          <span>Waived / Discount:</span>
+                          <span className="font-bold">
+                            - PKR {Number(activeLedger.totalWaived).toLocaleString()}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between text-emerald-800">
-                        <span>Advance Paid:</span>
+                        <span>Cash Paid:</span>
                         <span className="font-bold">
                           PKR {activeLedger.totalPaid.toLocaleString()}
                         </span>

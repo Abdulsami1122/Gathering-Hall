@@ -12,6 +12,8 @@ export interface Customer {
   notes?: string | null;
   createdAt: string;
   totalBookingsCount?: number;
+  totalGrossAmount?: number;
+  totalWaived?: number;
   totalBookingsAmount?: number;
   totalAdvancePaid?: number;
   totalRemaining?: number;
@@ -27,6 +29,8 @@ export interface CustomerLedger {
   bookingsCount?: number;
   bookings: any[];
   ledger?: {
+    totalGrossBilled?: number;
+    totalWaived?: number;
     totalBilled: number;
     totalPaid: number;
     totalRemaining: number;

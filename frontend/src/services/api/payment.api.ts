@@ -21,6 +21,9 @@ export interface Payment {
     eventDate: string;
     totalAmount?: number | string;
     advanceAmount?: number | string;
+    waivedAmount?: number | string;
+    waiveReason?: string | null;
+    waivedAt?: string | null;
     remainingAmount?: number | string;
     status?: string;
     notes?: string | null;
@@ -74,5 +77,9 @@ export const paymentApi = {
 
   async refund(id: string, reason?: string) {
     return api.post<{ payment: Payment; booking: any }>(`/payments/${id}/refund`, { reason });
+  },
+
+  async waiveRemaining(data: { bookingId: string; amount?: number; reason: string }) {
+    return api.post<{ booking: any }>("/payments/waive", data);
   },
 };

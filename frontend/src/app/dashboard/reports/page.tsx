@@ -29,11 +29,22 @@ export default function OwnerReportsPage() {
 
   const handleExportCSV = () => {
     if (!hallsData || hallsData.length === 0) return;
-    const headers = ["Hall Name", "City", "Total Bookings", "Total Revenue (PKR)", "Advance Received (PKR)", "Balance Due (PKR)"];
+    const headers = [
+      "Hall Name",
+      "City",
+      "Total Bookings",
+      "Gross Rent (PKR)",
+      "Waived / Discount (PKR)",
+      "Net Revenue (PKR)",
+      "Cash Collected (PKR)",
+      "Balance Due (PKR)",
+    ];
     const rows = hallsData.map((r) => [
       `"${r.hallName}"`,
       `"${r.city}"`,
       r.totalBookings,
+      r.grossRevenue ?? r.totalRevenue,
+      r.totalWaived ?? 0,
       r.totalRevenue,
       r.totalCollected,
       r.pendingBalance,
@@ -93,38 +104,52 @@ export default function OwnerReportsPage() {
       </div>
 
       {/* ============================================================== */}
-      {/* 2. UNIFIED 3-COLUMN AGGREGATE FINANCIAL CARD                   */}
+      {/* 2. UNIFIED 4-COLUMN AGGREGATE FINANCIAL CARD                   */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#e5ded4] shadow-2xs">
-        <div>
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#e5ded4] gap-y-4 sm:gap-y-0 shadow-2xs">
+        <div className="sm:pr-4">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
-            TOTAL AGREED RENT
+            NET AGREED REVENUE
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#1f2421] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal mt-2">
             PKR {Number(overviewData?.totalRevenue || 0).toLocaleString()}
           </p>
           <p className="text-xs text-[#7a6f60] font-normal mt-1">
-            Total volume across confirmed bookings
+            {Number(overviewData?.totalWaived || 0) > 0
+              ? `Gross PKR ${Number(overviewData?.totalGrossRevenue || 0).toLocaleString()} minus discounts`
+              : "Total confirmed bookings"}
           </p>
         </div>
 
-        <div className="sm:pl-6 pt-4 sm:pt-0">
+        <div className="sm:pl-5 sm:pr-4 pt-4 sm:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
-            CASH COLLECTED (ADVANCE)
+            CASH COLLECTED (RECEIVED)
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#1f2421] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-emerald-800 font-normal mt-2">
             PKR {Number(overviewData?.advanceReceived || 0).toLocaleString()}
           </p>
           <p className="text-xs text-[#7a6f60] font-normal mt-1">
-            Deposits received in cash / bank
+            Actual cash / bank receipts only
           </p>
         </div>
 
-        <div className="sm:pl-6 pt-4 sm:pt-0">
+        <div className="lg:pl-5 sm:pr-4 pt-4 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+            WAIVED / DISCOUNTS
+          </span>
+          <p className="font-serif text-2xl sm:text-3xl text-amber-800 font-normal mt-2">
+            PKR {Number(overviewData?.totalWaived || 0).toLocaleString()}
+          </p>
+          <p className="text-xs text-[#7a6f60] font-normal mt-1">
+            Not counted as received cash
+          </p>
+        </div>
+
+        <div className="sm:pl-5 pt-4 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
             PENDING BALANCE
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#c28e36] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-[#c28e36] font-normal mt-2">
             PKR {Number(overviewData?.remainingPayments || 0).toLocaleString()}
           </p>
           <p className="text-xs text-[#7a6f60] font-normal mt-1">
@@ -200,15 +225,16 @@ export default function OwnerReportsPage() {
                 <th className="px-5 py-3.5">Hall Name</th>
                 <th className="px-5 py-3.5">City</th>
                 <th className="px-5 py-3.5 text-center">Confirmed Events</th>
-                <th className="px-5 py-3.5 text-right">Gross Rent (PKR)</th>
-                <th className="px-5 py-3.5 text-right">Advance Collected</th>
+                <th className="px-5 py-3.5 text-right">Net Revenue (PKR)</th>
+                <th className="px-5 py-3.5 text-right">Waived / Discount</th>
+                <th className="px-5 py-3.5 text-right">Cash Collected</th>
                 <th className="px-5 py-3.5 text-right">Balance Due</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e5ded4]">
               {hallsLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
+                  <td colSpan={7} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
                     <div className="flex justify-center">
                       <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent" />
                     </div>
@@ -227,6 +253,9 @@ export default function OwnerReportsPage() {
                     <td className="px-5 py-4 text-right font-bold text-xs text-[#1f2421]">
                       PKR {Number(r.totalRevenue).toLocaleString()}
                     </td>
+                    <td className="px-5 py-4 text-right font-semibold text-xs text-amber-800">
+                      PKR {Number(r.totalWaived || 0).toLocaleString()}
+                    </td>
                     <td className="px-5 py-4 text-right font-semibold text-xs text-emerald-800">
                       PKR {Number(r.totalCollected).toLocaleString()}
                     </td>
@@ -237,7 +266,7 @@ export default function OwnerReportsPage() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
+                  <td colSpan={7} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
                     No financial records available yet.
                   </td>
                 </tr>

@@ -12,7 +12,10 @@ export interface Booking {
   status: "HOLD" | "CONFIRMED" | "CANCELLED" | "BLOCKED" | "EXPIRED";
   totalAmount: number;
   advanceAmount: number;
+  waivedAmount?: number;
   remainingAmount: number;
+  waiveReason?: string | null;
+  waivedAt?: string | null;
   holdExpiresAt: string | null;
   commissionRate: number;
   commissionAmount: number;
@@ -41,6 +44,9 @@ export interface CalendarAvailabilityEvent {
   customerPhone?: string;
   totalAmount?: number;
   advanceAmount?: number;
+  waivedAmount?: number;
+  waiveReason?: string | null;
+  waivedAt?: string | null;
   remainingAmount?: number;
   holdExpiresAt?: string;
   reason?: string;

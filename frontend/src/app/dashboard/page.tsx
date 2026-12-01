@@ -128,13 +128,22 @@ export default function OwnerOverviewPage() {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Money</h2>
-                <p className="text-[11px] text-[#7a6f60] font-normal">Confirmed bookings</p>
+                <p className="text-[11px] text-[#7a6f60] font-normal">
+                  Confirmed bookings (cash received vs remaining)
+                </p>
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal leading-none">
-                  PKR {totalBooked.toLocaleString()}
-                </span>
-                <span className="text-[11px] text-[#7a6f60] font-normal">total booked</span>
+              <div className="text-right">
+                <div className="flex items-baseline justify-end gap-2">
+                  <span className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal leading-none">
+                    PKR {totalBooked.toLocaleString()}
+                  </span>
+                  <span className="text-[11px] text-[#7a6f60] font-normal">net booked</span>
+                </div>
+                {Number(data.totalWaived || 0) > 0 && (
+                  <p className="text-[10px] text-amber-700 font-semibold mt-0.5">
+                    Waived discounts: PKR {Number(data.totalWaived).toLocaleString()} (excluded from cash)
+                  </p>
+                )}
               </div>
             </div>
 

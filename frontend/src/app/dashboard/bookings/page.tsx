@@ -30,6 +30,7 @@ import {
   Unlock,
   Trash2,
   Building2,
+  BadgePercent,
 } from "lucide-react";
 
 export default function OwnerBookingsPage() {
@@ -53,6 +54,12 @@ export default function OwnerBookingsPage() {
     booking: Booking;
   } | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [waiveBooking, setWaiveBooking] = useState<Booking | null>(null);
+  const [waiveForm, setWaiveForm] = useState<{ amount: number | ""; reason: string }>({
+    amount: "",
+    reason: "",
+  });
+  const [waiveError, setWaiveError] = useState<string | null>(null);
 
   const [installmentForm, setInstallmentForm] = useState<{
     amount: number | "";
@@ -265,6 +272,60 @@ export default function OwnerBookingsPage() {
       setPaymentError(err.message || "Failed to record payment.");
     },
   });
+
+  const waiveMutation = useMutation({
+    mutationFn: (payload: { bookingId: string; amount?: number; reason: string }) =>
+      paymentApi.waiveRemaining(payload),
+    onSuccess: () => {
+      invalidateAllBookingData();
+      setWaiveBooking(null);
+      setWaiveError(null);
+      if (selectedBooking) setSelectedBooking(null);
+      if (paymentHistoryBooking) setPaymentHistoryBooking(null);
+      alert("Remaining balance waived! Booking is marked as Fully Paid (kept separate from received payments).");
+    },
+    onError: (err: any) => {
+      setWaiveError(err?.response?.data?.message || err?.message || "Failed to waive remaining balance.");
+    },
+  });
+
+  const handleOpenWaive = (booking: Booking) => {
+    setWaiveBooking(booking);
+    setWaiveError(null);
+    setWaiveForm({
+      amount: Number(booking.remainingAmount || 0),
+      reason: "",
+    });
+  };
+
+  const handleWaiveSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!waiveBooking) return;
+
+    const rem = Number(waiveBooking.remainingAmount || 0);
+    const amt = Number(waiveForm.amount) || 0;
+    const reason = waiveForm.reason.trim();
+
+    if (!reason || reason.length < 2) {
+      setWaiveError("Please enter a valid reason (e.g., Customer Discount).");
+      return;
+    }
+    if (amt <= 0) {
+      setWaiveError("Waive amount must be greater than zero.");
+      return;
+    }
+    if (amt > rem) {
+      setWaiveError(`Cannot waive PKR ${amt.toLocaleString()} because remaining balance is PKR ${rem.toLocaleString()}.`);
+      return;
+    }
+
+    setWaiveError(null);
+    waiveMutation.mutate({
+      bookingId: waiveBooking.id,
+      amount: amt,
+      reason,
+    });
+  };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -503,7 +564,7 @@ export default function OwnerBookingsPage() {
                       </p>
                     </div>
                     <div>
-                      <span className="text-[10px] text-[#7a6f60] font-medium">Advance</span>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Paid</span>
                       <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
                         {b.status === "BLOCKED" ? "—" : `PKR ${adv.toLocaleString()}`}
                       </p>
@@ -513,6 +574,11 @@ export default function OwnerBookingsPage() {
                       <p className="font-semibold text-[#c28e36] text-xs mt-0.5">
                         {b.status === "BLOCKED" ? "—" : `PKR ${rem.toLocaleString()}`}
                       </p>
+                      {Number(b.waivedAmount || 0) > 0 && (
+                        <p className="text-[9px] text-amber-700 font-semibold mt-0.5">
+                          Waived: {Number(b.waivedAmount).toLocaleString()}
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -530,15 +596,27 @@ export default function OwnerBookingsPage() {
                       </button>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#e5ded4]/60">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#e5ded4]/60">
                       <button
                         onClick={() => handleOpenReceivePayment(b)}
-                        disabled={isFullyPaid}
+                        disabled={isFullyPaid || b.status === "CANCELLED"}
                         className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] text-xs font-semibold text-[#1e382b] transition cursor-pointer disabled:opacity-40"
                       >
                         <CreditCard className="h-3.5 w-3.5" />
                         <span>{isFullyPaid ? "Paid in Full" : "Receive Pay"}</span>
                       </button>
+
+                      {rem > 0 && b.status !== "CANCELLED" && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenWaive(b)}
+                          className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-xs font-semibold text-amber-800 transition cursor-pointer"
+                          title="Waive remaining balance"
+                        >
+                          <BadgePercent className="h-3.5 w-3.5" />
+                          <span>Waive</span>
+                        </button>
+                      )}
 
                       <button
                         onClick={() => setPaymentHistoryBooking(b)}
@@ -679,7 +757,21 @@ export default function OwnerBookingsPage() {
 
                       {/* Remaining */}
                       <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#c28e36] whitespace-nowrap">
-                        {b.status === "BLOCKED" ? "—" : `PKR ${rem.toLocaleString()}`}
+                        {b.status === "BLOCKED" ? (
+                          "—"
+                        ) : (
+                          <div>
+                            <span>PKR {rem.toLocaleString()}</span>
+                            {Number(b.waivedAmount || 0) > 0 && (
+                              <span
+                                className="block text-[10px] font-medium text-amber-700"
+                                title={b.waiveReason || "Discount / Waived"}
+                              >
+                                Waived: PKR {Number(b.waivedAmount).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
 
                       {/* Payment Status Column (Clean, luxury bespoke aesthetic) */}
@@ -690,10 +782,17 @@ export default function OwnerBookingsPage() {
                             Blocked
                           </span>
                         ) : isFullyPaid ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
-                            Fully Paid
-                          </span>
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
+                              Fully Paid
+                            </span>
+                            {Number(b.waivedAmount || 0) > 0 && (
+                              <span className="text-[9px] font-semibold text-amber-700">
+                                Discount Waived
+                              </span>
+                            )}
+                          </div>
                         ) : isPartiallyPaid ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[11px] font-semibold text-[#8a5d12]">
                             <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" />
@@ -758,15 +857,31 @@ export default function OwnerBookingsPage() {
                                 {/* 2. Receive Payment (Highlighted in soft green) */}
                                 <button
                                   type="button"
+                                  disabled={rem <= 0 || b.status === "CANCELLED"}
                                   onClick={() => {
                                     handleOpenReceivePayment(b);
                                     setActionMenuBookingId(null);
                                   }}
-                                  className="w-full flex items-center gap-2.5 rounded-lg bg-[#eaf5ef] px-3 py-2 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer my-0.5"
+                                  className="w-full flex items-center gap-2.5 rounded-lg bg-[#eaf5ef] px-3 py-2 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer my-0.5 disabled:opacity-45 disabled:cursor-not-allowed"
                                 >
                                   <CreditCard className="h-3.5 w-3.5 text-[#1e382b]" />
                                   <span>Receive Payment</span>
                                 </button>
+
+                                {/* 2b. Waive Remaining Amount */}
+                                {rem > 0 && b.status !== "CANCELLED" && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActionMenuBookingId(null);
+                                      handleOpenWaive(b);
+                                    }}
+                                    className="w-full flex items-center gap-2.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition cursor-pointer my-0.5"
+                                  >
+                                    <BadgePercent className="h-3.5 w-3.5 text-amber-700" />
+                                    <span>Waive Remaining</span>
+                                  </button>
+                                )}
 
                                 {/* 3. Payment History */}
                                 <button
@@ -1085,6 +1200,26 @@ export default function OwnerBookingsPage() {
                   {addInstallmentMutation.isPending ? "Recording Installment..." : "Confirm Payment"}
                 </span>
               </button>
+
+              {Number(receivePaymentBooking.remainingAmount || 0) > 0 && (
+                <div className="pt-2 border-t border-[#e5ded4] text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const b = receivePaymentBooking;
+                      setReceivePaymentBooking(null);
+                      handleOpenWaive(b);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-800 hover:text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3.5 py-2 rounded-xl w-full transition cursor-pointer"
+                  >
+                    <BadgePercent className="h-4 w-4 text-amber-700" />
+                    <span>
+                      Customer not paying full balance? Waive Remaining (PKR{" "}
+                      {Number(receivePaymentBooking.remainingAmount || 0).toLocaleString()})
+                    </span>
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         )}
@@ -1123,25 +1258,41 @@ export default function OwnerBookingsPage() {
 
             {/* CARD 5: Payment Summary (Exact visual match to screenshot item 5) */}
             <div className="rounded-2xl border border-[#e5ded4] bg-white p-5 shadow-xs space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <div className="w-6 h-6 rounded-full bg-[#16a34a] text-white flex items-center justify-center">
                     <Check className="h-4 w-4 stroke-[3]" />
                   </div>
                   <h4 className="font-serif text-lg font-bold text-[#1f2421]">Payment Summary</h4>
                 </div>
-                <button
-                  onClick={() => {
-                    const b = paymentHistoryBooking;
-                    setPaymentHistoryBooking(null);
-                    handleOpenReceivePayment(b);
-                  }}
-                  disabled={Number(paymentHistoryBooking.remainingAmount || 0) <= 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-40"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Receive Installment</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {Number(paymentHistoryBooking.remainingAmount || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const b = paymentHistoryBooking;
+                        setPaymentHistoryBooking(null);
+                        handleOpenWaive(b);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 text-xs font-semibold text-amber-800 transition cursor-pointer"
+                    >
+                      <BadgePercent className="h-3.5 w-3.5" />
+                      <span>Waive Balance</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      const b = paymentHistoryBooking;
+                      setPaymentHistoryBooking(null);
+                      handleOpenReceivePayment(b);
+                    }}
+                    disabled={Number(paymentHistoryBooking.remainingAmount || 0) <= 0}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Receive Installment</span>
+                  </button>
+                </div>
               </div>
 
               {/* Financial Lines */}
@@ -1153,11 +1304,26 @@ export default function OwnerBookingsPage() {
                   </span>
                 </div>
                 <div className="flex justify-between py-1 text-emerald-800">
-                  <span className="font-medium">Total Paid</span>
+                  <span className="font-medium">Total Paid (Cash / Bank Received)</span>
                   <span className="font-bold">
                     PKR {Number(paymentHistoryBooking.advanceAmount || 0).toLocaleString()}
                   </span>
                 </div>
+                {Number(paymentHistoryBooking.waivedAmount || 0) > 0 && (
+                  <div className="flex justify-between items-start py-1 text-amber-800">
+                    <div>
+                      <span className="font-medium block">Waived / Discount (Not Received)</span>
+                      {paymentHistoryBooking.waiveReason && (
+                        <span className="text-[11px] text-[#7a6f60] italic">
+                          Reason: {paymentHistoryBooking.waiveReason}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-bold">
+                      - PKR {Number(paymentHistoryBooking.waivedAmount || 0).toLocaleString()}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between py-1 text-[#c28e36]">
                   <span className="font-bold">Remaining</span>
                   <span className="font-bold text-base">
@@ -1170,7 +1336,10 @@ export default function OwnerBookingsPage() {
               {Number(paymentHistoryBooking.remainingAmount || 0) <= 0 ? (
                 <div className="rounded-xl bg-[#eaf5ef] border border-[#cce5d6] py-2.5 text-center text-sm font-semibold text-[#1e382b] flex items-center justify-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-[#1b5e20]" />
-                  <span>Fully Paid</span>
+                  <span>
+                    Fully Paid
+                    {Number(paymentHistoryBooking.waivedAmount || 0) > 0 ? " (Includes Waived Discount)" : ""}
+                  </span>
                 </div>
               ) : Number(paymentHistoryBooking.advanceAmount || 0) > 0 ? (
                 <div className="rounded-xl bg-[#fef8ed] border border-[#f4dfb6] py-2.5 text-center text-sm font-semibold text-[#8a5d12] flex items-center justify-center gap-2">
@@ -1188,17 +1357,29 @@ export default function OwnerBookingsPage() {
               {(() => {
                 const tot = Number(paymentHistoryBooking.totalAmount) || 1;
                 const paid = Number(paymentHistoryBooking.advanceAmount) || 0;
-                const pct = Math.min(100, Math.round((paid / tot) * 100));
+                const waived = Number(paymentHistoryBooking.waivedAmount) || 0;
+                const paidPct = Math.min(100, Math.round((paid / tot) * 100));
+                const waivedPct = Math.min(100 - paidPct, Math.round((waived / tot) * 100));
                 return (
                   <div className="space-y-1.5 pt-1">
-                    <div className="w-full bg-[#e5ded4] rounded-full h-2.5 overflow-hidden">
-                      <div
-                        className="bg-[#16a34a] h-2.5 rounded-full transition-all duration-500"
-                        style={{ width: `${pct}%` }}
-                      />
+                    <div className="w-full bg-[#e5ded4] rounded-full h-2.5 overflow-hidden flex">
+                      {paidPct > 0 && (
+                        <div
+                          className="bg-[#16a34a] h-2.5 transition-all duration-500"
+                          style={{ width: `${paidPct}%` }}
+                        />
+                      )}
+                      {waivedPct > 0 && (
+                        <div
+                          className="bg-amber-400 h-2.5 transition-all duration-500"
+                          style={{ width: `${waivedPct}%` }}
+                          title={`Waived Discount: ${waivedPct}%`}
+                        />
+                      )}
                     </div>
                     <p className="text-center text-xs font-bold text-[#1e382b]">
-                      {pct}% Payment Completed
+                      {paidPct}% Paid Received
+                      {waived > 0 ? ` • ${waivedPct}% Waived (Settled ${Math.min(100, paidPct + waivedPct)}%)` : ""}
                     </p>
                   </div>
                 );
@@ -1311,6 +1492,37 @@ export default function OwnerBookingsPage() {
                       <span>Receive First Installment</span>
                     </button>
                   )}
+                </div>
+              )}
+
+              {/* Separate Waived Discount Record (Never counted as received cash) */}
+              {Number(paymentHistoryBooking.waivedAmount || 0) > 0 && (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <BadgePercent className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-bold text-amber-900">
+                        Balance Waived / Discount Applied (Separate from Received Payments)
+                      </p>
+                      <p className="text-amber-800 mt-0.5">
+                        Reason: <strong>{paymentHistoryBooking.waiveReason || "Customer Discount"}</strong>
+                        {paymentHistoryBooking.waivedAt && (
+                          <span className="ml-2 text-[11px] text-amber-700 font-mono">
+                            ({new Date(paymentHistoryBooking.waivedAt).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                            })})
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="inline-block rounded-lg bg-white border border-amber-300 px-2.5 py-1 font-bold text-amber-900">
+                      PKR {Number(paymentHistoryBooking.waivedAmount || 0).toLocaleString()}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
@@ -1460,6 +1672,17 @@ export default function OwnerBookingsPage() {
                     PKR {Number(receiptPayment.booking.advanceAmount).toLocaleString()}
                   </span>
                 </div>
+                {Number(receiptPayment.booking.waivedAmount || 0) > 0 && (
+                  <div className="flex justify-between text-amber-800">
+                    <span>
+                      Waived / Discount
+                      {receiptPayment.booking.waiveReason ? ` (${receiptPayment.booking.waiveReason})` : ""}:
+                    </span>
+                    <span className="font-bold">
+                      - PKR {Number(receiptPayment.booking.waivedAmount).toLocaleString()}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between text-[#c28e36] font-bold border-t border-[#e5ded4] pt-2 text-sm">
                   <span>Remaining Balance Due:</span>
                   <span>
@@ -1620,19 +1843,36 @@ export default function OwnerBookingsPage() {
 
               {/* Payment Summary */}
               <div className="rounded-xl border border-[#e5ded4] bg-white p-4">
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <h4 className="font-bold text-xs uppercase tracking-wider text-[#7a6f60]">Financial Statement</h4>
-                  <button
-                    onClick={() => {
-                      const b = selectedBooking;
-                      setSelectedBooking(null);
-                      handleOpenReceivePayment(b);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] px-3 py-1 text-xs font-semibold text-[#1e382b] transition cursor-pointer print:hidden"
-                  >
-                    <CreditCard className="h-3.5 w-3.5" />
-                    <span>Receive Payment</span>
-                  </button>
+                  <div className="flex items-center gap-2 print:hidden">
+                    {Number(selectedBooking.remainingAmount || 0) > 0 && selectedBooking.status !== "CANCELLED" && selectedBooking.status !== "BLOCKED" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const b = selectedBooking;
+                          setSelectedBooking(null);
+                          handleOpenWaive(b);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 transition cursor-pointer"
+                      >
+                        <BadgePercent className="h-3.5 w-3.5" />
+                        <span>Waive Remaining</span>
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        const b = selectedBooking;
+                        setSelectedBooking(null);
+                        handleOpenReceivePayment(b);
+                      }}
+                      disabled={Number(selectedBooking.remainingAmount || 0) <= 0}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] px-3 py-1 text-xs font-semibold text-[#1e382b] transition cursor-pointer disabled:opacity-40"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" />
+                      <span>Receive Payment</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
@@ -1642,11 +1882,26 @@ export default function OwnerBookingsPage() {
                     </span>
                   </div>
                   <div className="flex justify-between text-emerald-700">
-                    <span className="font-medium">Advance Deposit Paid</span>
+                    <span className="font-medium">Payments Received (Advance & Installments)</span>
                     <span className="font-bold">
                       PKR {Number(selectedBooking.advanceAmount).toLocaleString()}
                     </span>
                   </div>
+                  {Number(selectedBooking.waivedAmount || 0) > 0 && (
+                    <div className="flex justify-between items-start text-amber-800">
+                      <div>
+                        <span className="font-medium block">Waived / Discount (Not Counted as Payment)</span>
+                        {selectedBooking.waiveReason && (
+                          <span className="text-[11px] text-[#7a6f60] italic">
+                            Reason: {selectedBooking.waiveReason}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-bold">
+                        - PKR {Number(selectedBooking.waivedAmount).toLocaleString()}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-[#c28e36] font-bold border-t border-[#e5ded4] pt-2">
                     <span>Remaining Balance Due</span>
                     <span>
@@ -1947,6 +2202,178 @@ export default function OwnerBookingsPage() {
             </div>
           </form>
         </div>
+      </Modal>
+
+      {/* ============================================================== */}
+      {/* 9. WAIVE REMAINING BALANCE MODAL                               */}
+      {/* ============================================================== */}
+      <Modal
+        isOpen={!!waiveBooking}
+        onClose={() => setWaiveBooking(null)}
+        maxWidth="max-w-lg"
+      >
+        {waiveBooking && (
+          <div className="font-sans">
+            <div className="flex items-center justify-between border-b border-[#e5ded4] pb-3 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="rounded-lg bg-amber-100 p-2 text-amber-800">
+                  <BadgePercent className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-serif text-xl text-[#1f2421] font-semibold leading-tight">
+                    Waive Remaining Amount
+                  </h3>
+                  <p className="text-xs text-[#7a6f60] font-mono mt-0.5">
+                    Booking: {waiveBooking.bookingNumber} • {waiveBooking.customerName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaiveBooking(null)}
+                className="text-[#7a6f60] hover:text-[#1f2421] rounded-lg p-1.5 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {waiveError && (
+              <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 border border-rose-200">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                <span>{waiveError}</span>
+              </div>
+            )}
+
+            {/* Financial Overview Banner */}
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 grid grid-cols-3 divide-x divide-amber-200 text-center mb-4">
+              <div className="px-1 sm:px-2">
+                <span className="text-[11px] text-[#7a6f60] font-semibold block">Total Agreed</span>
+                <span className="font-bold text-xs sm:text-sm text-[#1f2421]">
+                  PKR {Number(waiveBooking.totalAmount || 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="px-1 sm:px-2">
+                <span className="text-[11px] text-emerald-700 font-semibold block">Cash Received</span>
+                <span className="font-bold text-xs sm:text-sm text-emerald-800">
+                  PKR {Number(waiveBooking.advanceAmount || 0).toLocaleString()}
+                </span>
+              </div>
+              <div className="px-1 sm:px-2">
+                <span className="text-[11px] text-amber-800 font-semibold block">Remaining Due</span>
+                <span className="font-bold text-xs sm:text-sm text-amber-900">
+                  PKR {Number(waiveBooking.remainingAmount || 0).toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleWaiveSubmit} className="space-y-4">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-bold text-[#1f2421]">
+                    Amount to Waive (PKR)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setWaiveForm((prev) => ({
+                        ...prev,
+                        amount: Number(waiveBooking.remainingAmount || 0),
+                      }))
+                    }
+                    className="text-[11px] font-semibold text-[#1e382b] underline cursor-pointer"
+                  >
+                    Waive Full Remaining (PKR {Number(waiveBooking.remainingAmount || 0).toLocaleString()})
+                  </button>
+                </div>
+                <div className="flex rounded-xl overflow-hidden border border-[#d6cec3] focus-within:border-[#1e382b] bg-white">
+                  <span className="inline-flex items-center justify-center px-4 bg-amber-700 text-white font-bold text-xs tracking-wider">
+                    PKR
+                  </span>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={Number(waiveBooking.remainingAmount || 0)}
+                    value={waiveForm.amount === "" ? "" : waiveForm.amount}
+                    onChange={(e) =>
+                      setWaiveForm({
+                        ...waiveForm,
+                        amount: e.target.value === "" ? "" : Number(e.target.value),
+                      })
+                    }
+                    className="w-full px-3.5 py-2.5 text-base font-bold text-[#1f2421] focus:outline-none bg-transparent"
+                  />
+                </div>
+                <p className="mt-1 text-[11px] text-[#7a6f60]">
+                  New remaining balance after waiving:{" "}
+                  <strong className="text-[#1e382b]">
+                    PKR{" "}
+                    {Math.max(
+                      0,
+                      Number(waiveBooking.remainingAmount || 0) - (Number(waiveForm.amount) || 0)
+                    ).toLocaleString()}
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#1f2421] mb-1.5">
+                  Reason for Waiving <span className="text-rose-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={waiveForm.reason}
+                  onChange={(e) => setWaiveForm({ ...waiveForm, reason: e.target.value })}
+                  placeholder="e.g. Customer Discount, Final Settlement Adjustment..."
+                  className="w-full rounded-xl border border-[#d6cec3] bg-white px-3.5 py-2.5 text-xs text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
+                />
+                {/* Quick Preset Reasons */}
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {[
+                    "Customer Discount",
+                    "Special Courtesy Discount",
+                    "Final Settlement Adjustment",
+                    "VIP / Family Discount",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setWaiveForm((prev) => ({ ...prev, reason: preset }))}
+                      className="rounded-full border border-[#d6cec3] bg-[#faf7f2] hover:bg-[#ebe3d7] px-2.5 py-1 text-[11px] font-medium text-[#1f2421] transition cursor-pointer"
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#faf7f2] border border-[#e5ded4] p-3 text-[11px] text-[#7a6f60] leading-relaxed">
+                <strong className="text-[#1f2421]">Accounting Note:</strong> Waived amounts are recorded separately as a discount and are{" "}
+                <strong>never counted as received cash payments</strong>. Once remaining balance reaches PKR 0, the booking will automatically be marked as{" "}
+                <strong className="text-[#1e382b]">Fully Paid</strong>.
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2 border-t border-[#e5ded4]">
+                <button
+                  type="button"
+                  onClick={() => setWaiveBooking(null)}
+                  className="rounded-lg border border-[#d6cec3] bg-white px-4 py-2 text-xs font-semibold text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={waiveMutation.isPending}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 px-5 py-2 text-xs font-semibold text-white disabled:opacity-50 active:scale-95 transition cursor-pointer shadow-xs"
+                >
+                  <BadgePercent className="h-4 w-4" />
+                  <span>{waiveMutation.isPending ? "Waiving..." : "Confirm & Waive Balance"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </Modal>
     </div>
   );

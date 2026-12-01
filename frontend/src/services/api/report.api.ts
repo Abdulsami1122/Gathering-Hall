@@ -29,6 +29,8 @@ export interface OwnerOverview {
   holdBookings: number;
   todayBookings: number;
   upcomingBookings: number;
+  totalGrossRevenue?: number;
+  totalWaived?: number;
   totalRevenue: number;
   advanceReceived: number;
   remainingPayments: number;
@@ -43,6 +45,8 @@ export interface HallIncomeReport {
   hallName: string;
   city: string;
   totalBookings: number;
+  grossRevenue?: number;
+  totalWaived?: number;
   totalRevenue: number;
   totalCollected: number;
   pendingBalance: number;

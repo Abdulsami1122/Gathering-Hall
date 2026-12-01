@@ -9,3 +9,9 @@ export const createPaymentSchema = z.object({
   notes: z.string().optional().nullable(),
   paymentDate: z.string().optional().nullable(),
 });
+
+export const waiveRemainingSchema = z.object({
+  bookingId: z.string().uuid("Valid Booking ID is required"),
+  amount: z.coerce.number().positive("Waive amount must be greater than zero").optional(),
+  reason: z.string().trim().min(2, "Waive reason is required (e.g., Customer Discount)"),
+});

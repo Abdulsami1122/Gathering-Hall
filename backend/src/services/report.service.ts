@@ -40,18 +40,25 @@ export class ReportService {
         select: {
           totalAmount: true,
           advanceAmount: true,
+          waivedAmount: true,
           remainingAmount: true,
           commissionAmount: true,
         },
       });
 
+      let totalGrossRevenue = 0;
+      let totalWaived = 0;
       let totalRevenue = 0;
       let totalAdvance = 0;
       let totalRemaining = 0;
       let totalCommission = 0;
 
       for (const b of allConfirmedBookings) {
-        totalRevenue += Number(b.totalAmount);
+        const gross = Number(b.totalAmount);
+        const waived = Number(b.waivedAmount || 0);
+        totalGrossRevenue += gross;
+        totalWaived += waived;
+        totalRevenue += Math.max(0, gross - waived);
         totalAdvance += Number(b.advanceAmount);
         totalRemaining += Number(b.remainingAmount);
         totalCommission += Number(b.commissionAmount);
@@ -123,22 +130,30 @@ export class ReportService {
         select: {
           totalAmount: true,
           advanceAmount: true,
+          waivedAmount: true,
           remainingAmount: true,
           eventDate: true,
         },
       });
 
+      let totalGrossRevenue = 0;
+      let totalWaived = 0;
       let totalRevenue = 0;
       let advanceReceived = 0;
       let remainingPayments = 0;
       let monthlyIncome = 0;
 
       for (const b of ownerBookings) {
-        totalRevenue += Number(b.totalAmount);
+        const gross = Number(b.totalAmount);
+        const waived = Number(b.waivedAmount || 0);
+        const net = Math.max(0, gross - waived);
+        totalGrossRevenue += gross;
+        totalWaived += waived;
+        totalRevenue += net;
         advanceReceived += Number(b.advanceAmount);
         remainingPayments += Number(b.remainingAmount);
         if (b.eventDate.startsWith(currentMonthPrefix)) {
-          monthlyIncome += Number(b.totalAmount);
+          monthlyIncome += net;
         }
       }
 
@@ -171,6 +186,8 @@ export class ReportService {
         holdBookings,
         todayBookings,
         upcomingBookings,
+        totalGrossRevenue,
+        totalWaived,
         totalRevenue,
         advanceReceived,
         remainingPayments,
@@ -200,12 +217,15 @@ export class ReportService {
 
     const bookings = await prisma.booking.findMany({
       where,
-      select: { eventDate: true, totalAmount: true },
+      select: { eventDate: true, totalAmount: true, waivedAmount: true },
     });
 
     return months.map((m) => {
       const monthBookings = bookings.filter((b) => b.eventDate.startsWith(m.yearMonth));
-      const revenue = monthBookings.reduce((acc, b) => acc + Number(b.totalAmount), 0);
+      const revenue = monthBookings.reduce(
+        (acc, b) => acc + Math.max(0, Number(b.totalAmount) - Number(b.waivedAmount || 0)),
+        0
+      );
       return {
         month: m.label,
         yearMonth: m.yearMonth,
@@ -318,17 +338,23 @@ export class ReportService {
       include: {
         bookings: {
           where: { status: BookingStatus.CONFIRMED, isDeleted: false },
-          select: { totalAmount: true, advanceAmount: true, remainingAmount: true },
+          select: { totalAmount: true, advanceAmount: true, waivedAmount: true, remainingAmount: true },
         },
       },
     });
 
     return halls.map((h) => {
+      let grossRevenue = 0;
+      let totalWaived = 0;
       let revenue = 0;
       let collected = 0;
       let pending = 0;
       for (const b of h.bookings) {
-        revenue += Number(b.totalAmount);
+        const gross = Number(b.totalAmount);
+        const waived = Number(b.waivedAmount || 0);
+        grossRevenue += gross;
+        totalWaived += waived;
+        revenue += Math.max(0, gross - waived);
         collected += Number(b.advanceAmount);
         pending += Number(b.remainingAmount);
       }
@@ -336,9 +362,14 @@ export class ReportService {
         hallId: h.id,
         hallName: h.name,
         city: h.city,
+        totalBookings: h.bookings.length,
         confirmedBookings: h.bookings.length,
+        grossRevenue,
+        totalWaived,
         totalRevenue: revenue,
+        totalCollected: collected,
         collectedPayments: collected,
+        pendingBalance: pending,
         remainingReceivable: pending,
       };
     });

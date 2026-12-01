@@ -51,16 +51,28 @@ export class CustomerService {
       customers.map(async (c) => {
         const bookings = await prisma.booking.findMany({
           where: { customerId: c.id, isDeleted: false },
-          select: { totalAmount: true, advanceAmount: true, remainingAmount: true, status: true },
+          select: {
+            totalAmount: true,
+            advanceAmount: true,
+            waivedAmount: true,
+            remainingAmount: true,
+            status: true,
+          },
         });
 
+        let totalGrossAmount = 0;
+        let totalWaived = 0;
         let totalBookingsAmount = 0;
         let totalAdvancePaid = 0;
         let totalRemaining = 0;
 
         for (const b of bookings) {
           if (b.status === "CONFIRMED" || b.status === "HOLD") {
-            totalBookingsAmount += Number(b.totalAmount);
+            const gross = Number(b.totalAmount);
+            const waived = Number(b.waivedAmount || 0);
+            totalGrossAmount += gross;
+            totalWaived += waived;
+            totalBookingsAmount += Math.max(0, gross - waived);
             totalAdvancePaid += Number(b.advanceAmount);
             totalRemaining += Number(b.remainingAmount);
           }
@@ -73,6 +85,8 @@ export class CustomerService {
           email: c.email,
           address: c.address,
           totalBookingsCount: c._count.bookings,
+          totalGrossAmount,
+          totalWaived,
           totalBookingsAmount,
           totalAdvancePaid,
           totalRemaining,
@@ -116,14 +130,20 @@ export class CustomerService {
       throw new Error("Access denied: You do not have permission to view this customer.");
     }
 
-    // Calculate customer ledger totals
+    // Calculate customer ledger totals (keeping waived discounts separate from cash paid)
+    let totalGrossBilled = 0;
+    let totalWaived = 0;
     let totalBilled = 0;
     let totalPaid = 0;
     let totalRemaining = 0;
 
     for (const b of customer.bookings) {
       if (b.status === "CONFIRMED" || b.status === "HOLD") {
-        totalBilled += Number(b.totalAmount);
+        const gross = Number(b.totalAmount);
+        const waived = Number(b.waivedAmount || 0);
+        totalGrossBilled += gross;
+        totalWaived += waived;
+        totalBilled += Math.max(0, gross - waived);
         totalPaid += Number(b.advanceAmount);
         totalRemaining += Number(b.remainingAmount);
       }
@@ -142,6 +162,8 @@ export class CustomerService {
         createdAt: customer.createdAt,
       },
       ledger: {
+        totalGrossBilled,
+        totalWaived,
         totalBilled,
         totalPaid,
         totalRemaining,

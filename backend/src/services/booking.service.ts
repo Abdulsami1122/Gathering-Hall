@@ -537,13 +537,14 @@ export class BookingService {
 
     const updated = await prisma.$transaction(async (tx) => {
       let additionalAdvance = 0;
+      const currentWaived = Number(booking.waivedAmount || 0);
       if (data.advanceAmount && data.advanceAmount > 0) {
         additionalAdvance = data.advanceAmount;
         const currentAdv = Number(booking.advanceAmount);
         const total = Number(booking.totalAmount);
         const newAdv = currentAdv + additionalAdvance;
-        if (newAdv > total) {
-          throw new Error("Total advance cannot exceed total booking amount.");
+        if (newAdv + currentWaived > total) {
+          throw new Error("Total advance + waived discount cannot exceed total booking amount.");
         }
 
         await tx.payment.create({
@@ -558,7 +559,7 @@ export class BookingService {
 
       const totalAdv = Number(booking.advanceAmount) + additionalAdvance;
       const total = Number(booking.totalAmount);
-      const remaining = total - totalAdv;
+      const remaining = Math.max(0, total - totalAdv - currentWaived);
 
       const confirmed = await tx.booking.update({
         where: { id },
@@ -839,6 +840,9 @@ export class BookingService {
         customerPhone: b.customerPhone,
         totalAmount: Number(b.totalAmount),
         advanceAmount: Number(b.advanceAmount),
+        waivedAmount: Number(b.waivedAmount || 0),
+        waiveReason: b.waiveReason || null,
+        waivedAt: b.waivedAt || null,
         remainingAmount: Number(b.remainingAmount),
         holdExpiresAt: b.holdExpiresAt,
         notes: b.notes,
