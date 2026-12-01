@@ -35,6 +35,15 @@ export class HallService {
     } else {
       // Hall Owner creates for themselves
       targetOwnerId = user.userId;
+
+      // STRICT SINGLE HALL ENFORCEMENT:
+      // If the owner already has a hall, update their existing single hall instead of creating a second one
+      const existing = await prisma.hall.findFirst({
+        where: { ownerId: user.userId },
+      });
+      if (existing) {
+        return this.updateHall(existing.id, data, user);
+      }
     }
 
     // Owners create halls directly in APPROVED status without admin gate

@@ -53,4 +53,12 @@ export const customerApi = {
   async getLedger(id: string) {
     return api.get<CustomerLedger>(`/customers/${id}/ledger`);
   },
+
+  async delete(id: string) {
+    return api.delete(`/customers/${id}`);
+  },
+
+  async cleanupInactive() {
+    return api.delete<{ count: number }>("/customers/cleanup/inactive");
+  },
 };

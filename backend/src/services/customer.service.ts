@@ -11,7 +11,11 @@ export class CustomerService {
     const limit = Math.min(Math.max(params.limit || 20, 1), 100);
     const skip = (page - 1) * limit;
 
-    const where: Prisma.CustomerWhereInput = {};
+    const where: Prisma.CustomerWhereInput = {
+      bookings: {
+        some: { isDeleted: false },
+      },
+    };
 
     // STRICT RBAC: Hall Owner only accesses their own customers
     if (user.role === Role.HALL_OWNER) {
@@ -36,7 +40,7 @@ export class CustomerService {
         orderBy: { updatedAt: "desc" },
         include: {
           _count: {
-            select: { bookings: true },
+            select: { bookings: { where: { isDeleted: false } } },
           },
         },
       }),
@@ -46,7 +50,7 @@ export class CustomerService {
     const customersWithLedger = await Promise.all(
       customers.map(async (c) => {
         const bookings = await prisma.booking.findMany({
-          where: { customerId: c.id },
+          where: { customerId: c.id, isDeleted: false },
           select: { totalAmount: true, advanceAmount: true, remainingAmount: true, status: true },
         });
 
@@ -93,6 +97,7 @@ export class CustomerService {
       where: { id },
       include: {
         bookings: {
+          where: { isDeleted: false },
           orderBy: { eventDate: "desc" },
           include: {
             hall: { select: { id: true, name: true, city: true } },
@@ -149,6 +154,51 @@ export class CustomerService {
   async getCustomerBookings(id: string, user: AuthPayload) {
     const customer = await this.getCustomerById(id, user);
     return customer.bookings;
+  }
+
+  async deleteCustomer(id: string, user: AuthPayload) {
+    const customer = await prisma.customer.findUnique({ where: { id } });
+    if (!customer) {
+      throw new Error("Customer not found.");
+    }
+    if (user.role === Role.HALL_OWNER && customer.ownerId !== user.userId) {
+      throw new Error("Access denied: You cannot delete another owner's customer.");
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const bookings = await tx.booking.findMany({
+        where: { customerId: id },
+        select: { id: true },
+      });
+      const bIds = bookings.map((b) => b.id);
+      if (bIds.length > 0) {
+        await tx.payment.deleteMany({ where: { bookingId: { in: bIds } } });
+        await tx.bookingHistory.deleteMany({ where: { bookingId: { in: bIds } } });
+        await tx.booking.deleteMany({ where: { id: { in: bIds } } });
+      }
+      await tx.customer.delete({ where: { id } });
+    });
+
+    return { message: "Customer and related records deleted successfully." };
+  }
+
+  async cleanupInactiveCustomers(user: AuthPayload) {
+    const where: Prisma.CustomerWhereInput = {};
+    if (user.role === Role.HALL_OWNER) {
+      where.ownerId = user.userId;
+    }
+    const customers = await prisma.customer.findMany({
+      where,
+      include: {
+        bookings: { where: { isDeleted: false } },
+      },
+    });
+    const orphanIds = customers.filter((c) => c.bookings.length === 0).map((c) => c.id);
+    if (orphanIds.length > 0) {
+      await prisma.booking.deleteMany({ where: { customerId: { in: orphanIds } } });
+      await prisma.customer.deleteMany({ where: { id: { in: orphanIds } } });
+    }
+    return { count: orphanIds.length };
   }
 }
 

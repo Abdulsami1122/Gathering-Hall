@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { bookingApi, Booking } from "@/services/api/booking.api";
+import { hallApi, Hall } from "@/services/api/hall.api";
 import { useAuth } from "@/context/auth-context";
 import {
   User,
@@ -17,6 +21,10 @@ import {
   Trash2,
   Check,
   Eye,
+  RotateCcw,
+  AlertTriangle,
+  Calendar,
+  Sparkles,
 } from "lucide-react";
 
 export default function OwnerSettingsPage() {
@@ -28,16 +36,141 @@ export default function OwnerSettingsPage() {
     updateSessionSettings,
     updateProfile,
   } = useAuth();
-  const [activeTab, setActiveTab] = useState<"profile" | "sessions" | "notifications" | "security">("profile");
+  const searchParams = useSearchParams();
+  const queryClient = useQueryClient();
+  const initialTab = searchParams.get("tab") || "profile";
+  const [activeTab, setActiveTab] = useState<"profile" | "sessions" | "notifications" | "security" | "recycle-bin">(
+    ["profile", "sessions", "notifications", "security", "recycle-bin"].includes(initialTab)
+      ? (initialTab as any)
+      : "profile"
+  );
+
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    if (tab && ["profile", "sessions", "notifications", "security", "recycle-bin"].includes(tab)) {
+      setActiveTab(tab as any);
+    }
+  }, [searchParams]);
+
+  // Recycle Bin Query
+  const { data: recycleBinData, isLoading: isLoadingRecycle } = useQuery({
+    queryKey: ["owner-recycle-bin"],
+    queryFn: async () => {
+      const res = await bookingApi.getRecycleBin();
+      return (res as any)?.bookings || [];
+    },
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: (id: string) => bookingApi.restoreFromRecycleBin(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["owner-recycle-bin"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
+      alert("Booking restored successfully! It is now active again in Bookings and the Availability Calendar.");
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to restore booking.");
+    },
+  });
+
+  const permanentDeleteMutation = useMutation({
+    mutationFn: (id: string) => bookingApi.permanentlyDelete(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["owner-recycle-bin"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
+      alert("Booking permanently deleted from database.");
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to permanently delete booking.");
+    },
+  });
+
+  const emptyRecycleBinMutation = useMutation({
+    mutationFn: () => bookingApi.emptyRecycleBin(),
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ["owner-recycle-bin"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
+      alert(`Recycle Bin emptied. ${res?.count || 0} booking(s) permanently removed.`);
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to empty recycle bin.");
+    },
+  });
+
+  const handleRestore = (b: Booking) => {
+    if (confirm(`Are you sure you want to restore booking #${b.bookingNumber} for ${b.customerName}?\n\nIt will re-appear in active bookings and occupy its session on the Availability Calendar.`)) {
+      restoreMutation.mutate(b.id);
+    }
+  };
+
+  const handlePermanentDelete = (b: Booking) => {
+    if (confirm(`WARNING: Are you sure you want to PERMANENTLY delete booking #${b.bookingNumber} for ${b.customerName}?\n\nThis action CANNOT be undone.`)) {
+      permanentDeleteMutation.mutate(b.id);
+    }
+  };
+
+  const handleEmptyRecycleBin = () => {
+    if (confirm("WARNING: Are you sure you want to permanently delete ALL bookings in the Recycle Bin?\n\nThis cannot be undone!")) {
+      emptyRecycleBinMutation.mutate();
+    }
+  };
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Fetch owner's single hall from backend
+  const { data: hallsData } = useQuery({
+    queryKey: ["owner-hall-single"],
+    queryFn: async () => {
+      const res = await hallApi.getAll();
+      const list = (res as any)?.halls || [];
+      return list as Hall[];
+    },
+  });
+
+  const singleHall = hallsData?.[0] || null;
+
   // Brand & Profile Form States
   const [hallName, setHallName] = useState(brandSettings.hallName || "Chamkani Hall");
+  const [city, setCity] = useState("Peshawar");
+  const [area, setArea] = useState("Chamkani");
+  const [address, setAddress] = useState("");
+  const [capacity, setCapacity] = useState<number | "">(500);
   const [logoUrl, setLogoUrl] = useState<string | null>(brandSettings.logoUrl);
   const [ownerName, setOwnerName] = useState(user?.name || "");
   const [phone, setPhone] = useState(user?.phone || "");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Sync hall details when fetched
+  useEffect(() => {
+    if (singleHall) {
+      if (singleHall.name) {
+        setHallName(singleHall.name);
+        updateBrandSettings({ hallName: singleHall.name });
+      }
+      if (singleHall.city) setCity(singleHall.city);
+      if (singleHall.area) setArea(singleHall.area);
+      if (singleHall.address) setAddress(singleHall.address);
+      if (singleHall.capacity) setCapacity(singleHall.capacity);
+    }
+  }, [singleHall]);
 
   // Day & Night Sessions State (Linked to AuthContext & localStorage)
   const [sessionSettings, setSessionSettings] = useState(authSessionSettings);
@@ -99,12 +232,40 @@ export default function OwnerSettingsPage() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
+    const cleanedHallName = hallName.trim() || "Chamkani Hall";
     try {
+      // 1. Update React Context & localStorage brandSettings
       updateBrandSettings({
-        hallName: hallName.trim() || "Chamkani Hall",
+        hallName: cleanedHallName,
         logoUrl: logoUrl || null,
       });
 
+      // 2. Persist single hall changes in backend database
+      try {
+        if (singleHall?.id) {
+          await hallApi.update(singleHall.id, {
+            name: cleanedHallName,
+            city: city.trim() || "Peshawar",
+            area: area.trim() || "Chamkani",
+            address: address.trim() || "Main Venue Address",
+            capacity: Number(capacity) || 500,
+          });
+        } else {
+          await hallApi.create({
+            name: cleanedHallName,
+            city: city.trim() || "Peshawar",
+            area: area.trim() || "Chamkani",
+            address: address.trim() || "Main Venue Address",
+            capacity: Number(capacity) || 500,
+            priceWeekday: 150000,
+            priceWeekend: 180000,
+          });
+        }
+      } catch (hallErr: any) {
+        console.warn("Backend hall sync notice:", hallErr?.message);
+      }
+
+      // 3. Update owner personal profile if changed
       if (ownerName.trim() || phone.trim()) {
         try {
           await updateProfile({
@@ -115,6 +276,16 @@ export default function OwnerSettingsPage() {
           console.warn("Backend profile sync notice:", apiErr?.message);
         }
       }
+
+      // 4. Invalidate all related caches across the application
+      queryClient.invalidateQueries({ queryKey: ["owner-hall-single"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-halls-dropdown"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-halls-calendar"] });
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
 
       setSavedSuccess(true);
       setTimeout(() => setSavedSuccess(false), 3500);
@@ -207,7 +378,7 @@ export default function OwnerSettingsPage() {
           }`}
         >
           <Building2 className="h-4 w-4" />
-          <span>Brand & Profile</span>
+          <span>Hall Profile & Brand</span>
         </button>
         <button
           onClick={() => setActiveTab("sessions")}
@@ -241,6 +412,23 @@ export default function OwnerSettingsPage() {
         >
           <Shield className="h-4 w-4" />
           <span>Security</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab("recycle-bin")}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+            activeTab === "recycle-bin"
+              ? "bg-[#1e382b] text-white shadow-xs"
+              : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+          }`}
+        >
+          <Trash2 className="h-4 w-4" />
+          <span>Recycle Bin</span>
+          {recycleBinData && recycleBinData.length > 0 && (
+            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none">
+              {recycleBinData.length}
+            </span>
+          )}
         </button>
       </div>
 
@@ -277,8 +465,52 @@ export default function OwnerSettingsPage() {
                     />
                   </div>
                   <p className="mt-1 text-[11px] text-[#7a6f60]">
-                    This brand title is highlighted at the top of your sidebar and on customer booking receipts.
+                    This hall name is automatically used throughout your entire portal, sidebar, bookings, calendar, and receipts.
                   </p>
+                </div>
+
+                {/* Venue Location & Specifications */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-[#e5ded4]">
+                  <div>
+                    <label className="block text-xs font-bold text-[#1f2421]">City</label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="e.g. Peshawar"
+                      className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] font-medium focus:border-[#1e382b] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#1f2421]">Area / Sector</label>
+                    <input
+                      type="text"
+                      value={area}
+                      onChange={(e) => setArea(e.target.value)}
+                      placeholder="e.g. Chamkani"
+                      className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] font-medium focus:border-[#1e382b] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#1f2421]">Venue Address</label>
+                    <input
+                      type="text"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="e.g. Main GT Road, Peshawar"
+                      className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] font-medium focus:border-[#1e382b] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#1f2421]">Guest Capacity</label>
+                    <input
+                      type="number"
+                      value={capacity}
+                      onChange={(e) => setCapacity(e.target.value === "" ? "" : Number(e.target.value))}
+                      placeholder="e.g. 500"
+                      className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] font-medium focus:border-[#1e382b] focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 {/* Logo Upload Box */}
@@ -707,6 +939,193 @@ export default function OwnerSettingsPage() {
               Your session is protected by encrypted JWT tokens and strict PostgreSQL ownership isolation.
               To change your primary email or master administrative credentials, please coordinate directly with the Super Admin.
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* 7. TAB CONTENT: RECYCLE BIN                                    */}
+      {/* ============================================================== */}
+      {activeTab === "recycle-bin" && (
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 sm:p-7 space-y-6 shadow-2xs">
+            {/* Header Banner */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e5ded4]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-serif text-xl text-[#1f2421] font-normal leading-tight">
+                    Recycle Bin
+                  </h3>
+                  {recycleBinData && recycleBinData.length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                      {recycleBinData.length} deleted {recycleBinData.length === 1 ? "booking" : "bookings"}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#7a6f60] font-normal mt-1">
+                  Deleted reservations are safely stored here. They are hidden from your active bookings list, calendar availability, and income reports. You can restore them anytime or delete them permanently.
+                </p>
+              </div>
+
+              {recycleBinData && recycleBinData.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleEmptyRecycleBin}
+                  disabled={emptyRecycleBinMutation.isPending}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 px-3.5 py-2 transition cursor-pointer shrink-0 shadow-2xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{emptyRecycleBinMutation.isPending ? "Emptying..." : "Empty Recycle Bin"}</span>
+                </button>
+              )}
+            </div>
+
+            {/* List / Table of Deleted Bookings */}
+            {isLoadingRecycle ? (
+              <div className="py-12 flex justify-center">
+                <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent" />
+              </div>
+            ) : recycleBinData && recycleBinData.length > 0 ? (
+              <div className="rounded-xl border border-[#e5ded4] bg-white overflow-hidden shadow-2xs">
+                {/* Desktop Table View */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs text-[#1f2421]">
+                    <thead className="bg-[#faf7f2] text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4]">
+                      <tr>
+                        <th className="px-4 py-3">Booking #</th>
+                        <th className="px-4 py-3">Customer</th>
+                        <th className="px-4 py-3">Hall</th>
+                        <th className="px-4 py-3">Event Date</th>
+                        <th className="px-4 py-3">Session</th>
+                        <th className="px-4 py-3">Total Amount</th>
+                        <th className="px-4 py-3">Deleted Date</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#e5ded4]">
+                      {recycleBinData.map((b: any) => {
+                        const isNight = b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]");
+                        const deletedDateFormatted = b.deletedAt
+                          ? new Date(b.deletedAt).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "Recently";
+
+                        return (
+                          <tr key={b.id} className="hover:bg-[#faf7f2] transition">
+                            <td className="px-4 py-3.5 font-mono font-bold text-[#1f2421]">
+                              {b.bookingNumber}
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <p className="font-semibold text-[#1f2421]">{b.customerName}</p>
+                              <p className="text-[11px] text-[#7a6f60] font-mono">{b.customerPhone}</p>
+                            </td>
+                            <td className="px-4 py-3.5 font-medium text-[#1f2421]">
+                              {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                            </td>
+                            <td className="px-4 py-3.5 font-mono text-[#1f2421]">
+                              {b.eventDate}
+                            </td>
+                            <td className="px-4 py-3.5 font-medium text-[#1f2421]">
+                              {isNight ? "☾ Night" : "☼ Day"}
+                            </td>
+                            <td className="px-4 py-3.5 font-semibold text-[#1f2421]">
+                              PKR {Number(b.totalAmount || 0).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3.5 text-[#7a6f60] text-[11px]">
+                              {deletedDateFormatted}
+                            </td>
+                            <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRestore(b)}
+                                  disabled={restoreMutation.isPending}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer shadow-2xs active:scale-95"
+                                  title="Restore to active bookings and calendar"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  <span>Restore</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handlePermanentDelete(b)}
+                                  disabled={permanentDeleteMutation.isPending}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer active:scale-95"
+                                  title="Permanently remove from database"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Delete Forever</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Cards View */}
+                <div className="md:hidden divide-y divide-[#e5ded4]">
+                  {recycleBinData.map((b: any) => {
+                    const isNight = b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]");
+                    return (
+                      <div key={b.id} className="p-4 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono font-bold text-xs text-[#1f2421]">{b.bookingNumber}</span>
+                          <span className="text-[10px] text-[#7a6f60]">
+                            {isNight ? "☾ Night" : "☼ Day"} • {b.eventDate}
+                          </span>
+                        </div>
+                        <div>
+                          <p className="font-bold text-sm text-[#1f2421]">{b.customerName}</p>
+                          <p className="text-xs text-[#7a6f60] font-mono">{b.customerPhone}</p>
+                          <p className="text-xs font-medium text-[#1f2421] mt-0.5">{b.hall?.name || brandSettings.hallName || "Chamkani Hall"}</p>
+                          <p className="text-xs font-bold text-[#1e382b] mt-1">
+                            Total: PKR {Number(b.totalAmount || 0).toLocaleString()}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#f0eae1]">
+                          <button
+                            type="button"
+                            onClick={() => handleRestore(b)}
+                            disabled={restoreMutation.isPending}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>Restore</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePermanentDelete(b)}
+                            disabled={permanentDeleteMutation.isPending}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-semibold transition cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-[#d6cec3] bg-white/60 p-8 text-center space-y-2">
+                <div className="h-12 w-12 rounded-full bg-[#f0eae1] flex items-center justify-center mx-auto text-[#7a6f60]">
+                  <Trash2 className="h-6 w-6" />
+                </div>
+                <h4 className="font-serif text-base text-[#1f2421] font-bold">Recycle Bin is Empty</h4>
+                <p className="text-xs text-[#7a6f60] max-w-sm mx-auto">
+                  When you delete any booked customer from the Bookings section, it will appear here. You can restore it anytime.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -60,7 +60,7 @@ export default function OwnerReportsPage() {
   const maxMonthRev = Math.max(...monthlyData.map((m) => m.revenue || 0), 1);
 
   return (
-    <div className="space-y-6 select-none font-sans">
+    <div className="printable-area space-y-6 select-none font-sans">
       {/* ============================================================== */}
       {/* 1. TOP HEADER (Editorial luxury styling)                       */}
       {/* ============================================================== */}
@@ -70,11 +70,11 @@ export default function OwnerReportsPage() {
             Income & Financial Reports
           </h1>
           <p className="text-xs text-[#7a6f60] font-normal mt-0.5">
-            Hall revenue breakdown, collection ledger, and pending balances across all venues
+            Hall revenue breakdown, collection ledger, and pending balances for your venue
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0 print:hidden">
           <button
             onClick={() => window.print()}
             className="rounded-lg border border-[#d6cec3] bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-[#1f2421] hover:bg-[#faf7f2] transition shadow-xs flex items-center gap-1.5 cursor-pointer"
@@ -190,7 +190,7 @@ export default function OwnerReportsPage() {
       <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs">
         <div className="border-b border-[#e5ded4] p-5">
           <h3 className="font-serif text-lg text-[#1f2421] font-normal">Venue Revenue Breakdown</h3>
-          <p className="text-xs text-[#7a6f60] font-normal mt-0.5">Revenue, collections, and pending dues per venue hall</p>
+          <p className="text-xs text-[#7a6f60] font-normal mt-0.5">Revenue, collections, and pending dues for your venue</p>
         </div>
 
         <div className="overflow-x-auto">

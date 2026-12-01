@@ -128,17 +128,80 @@ export class BookingController {
 
   async getAvailability(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const hallId = req.query.hallId as string;
-      if (!hallId) {
-        apiError(res, "hallId query parameter is required", 400);
-        return;
-      }
-
+      const hallId = (req.query.hallId as string) || "ALL";
       const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
       const month = req.query.month ? parseInt(req.query.month as string, 10) : undefined;
 
       const availability = await bookingService.getAvailability(hallId, year, month, req.user);
       apiSuccess(res, availability);
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async moveToRecycleBin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const id = req.params.id as string;
+      const booking = await bookingService.moveToRecycleBin(id, req.user);
+      apiSuccess(res, { booking }, "Booking moved to recycle bin");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async getRecycleBin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const result = await bookingService.getRecycleBin(req.user);
+      apiSuccess(res, result);
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async restoreFromRecycleBin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const id = req.params.id as string;
+      const booking = await bookingService.restoreFromRecycleBin(id, req.user);
+      apiSuccess(res, { booking }, "Booking restored successfully");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async permanentlyDelete(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const id = req.params.id as string;
+      const result = await bookingService.permanentlyDelete(id, req.user);
+      apiSuccess(res, result, "Booking permanently deleted");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async emptyRecycleBin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const result = await bookingService.emptyRecycleBin(req.user);
+      apiSuccess(res, result, "Recycle bin emptied successfully");
     } catch (err: unknown) {
       next(err);
     }

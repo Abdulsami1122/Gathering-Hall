@@ -69,6 +69,33 @@ export class CustomerController {
       next(err);
     }
   }
+
+  async delete(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const id = req.params.id as string;
+      const result = await customerService.deleteCustomer(id, req.user);
+      apiSuccess(res, result, "Customer deleted successfully.");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async cleanupInactive(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const result = await customerService.cleanupInactiveCustomers(req.user);
+      apiSuccess(res, result, `Cleaned up ${result.count} inactive customer records.`);
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
 }
 
 export const customerController = new CustomerController();

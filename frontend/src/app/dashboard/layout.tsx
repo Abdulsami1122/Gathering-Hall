@@ -31,7 +31,6 @@ import {
 
 const NAV_ITEMS = [
   { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { name: "My Halls", href: "/dashboard/halls", icon: Building2 },
   { name: "Availability Calendar", href: "/dashboard/calendar", icon: CalendarDays },
   { name: "Bookings", href: "/dashboard/bookings", icon: CalendarCheck2 },
   { name: "Customers & Ledger", href: "/dashboard/customers", icon: Users },
@@ -415,7 +414,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           className={`flex-1 min-h-0 bg-[#f5f0e8] ${
             pathname === "/dashboard/calendar"
               ? "overflow-y-auto lg:overflow-hidden p-0 flex flex-col pb-24 lg:pb-0 h-full"
-              : "overflow-y-auto p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8"
+              : "overflow-y-auto p-3 sm:p-5 lg:px-6 lg:py-5 pb-24 lg:pb-5"
           }`}
         >
           {children}

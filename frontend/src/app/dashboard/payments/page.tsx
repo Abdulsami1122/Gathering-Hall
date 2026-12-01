@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { paymentApi, Payment } from "@/services/api/payment.api";
 import { bookingApi } from "@/services/api/booking.api";
 import { Modal } from "@/components/ui/modal";
+import { useAuth } from "@/context/auth-context";
 import {
   Plus,
   Printer,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 
 export default function OwnerPaymentsPage() {
+  const { brandSettings } = useAuth();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -199,7 +201,7 @@ export default function OwnerPaymentsPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h4 className="font-semibold text-xs text-[#1f2421]">{p.booking?.customerName || "Customer"}</h4>
-                    <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || ""}</p>
+                    <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || brandSettings.hallName || "Chamkani Hall"}</p>
                     <p className="font-mono text-[11px] text-[#7a6f60] mt-0.5">Booking: {p.booking?.bookingNumber || "—"}</p>
                   </div>
                   <div className="text-right">
@@ -258,7 +260,7 @@ export default function OwnerPaymentsPage() {
                     </td>
                     <td className="px-5 py-4">
                       <p className="font-semibold text-xs text-[#1f2421]">{p.booking?.customerName || "Customer"}</p>
-                      <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || ""}</p>
+                      <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || brandSettings.hallName || "Chamkani Hall"}</p>
                     </td>
                     <td className="px-5 py-4">
                       <span className="rounded-md bg-white border border-[#d6cec3] px-2.5 py-1 text-[11px] font-semibold text-[#1f2421]">
@@ -465,8 +467,34 @@ export default function OwnerPaymentsPage() {
         maxWidth="max-w-md"
       >
         {selectedPayment && (
-          <div className="font-sans">
-            <div className="flex items-center justify-between border-b border-[#e5ded4] pb-3 mb-4">
+          <div className="printable-area font-sans">
+            {/* Official Printable Header (Visible only when printed) */}
+            <div className="hidden print:block border-b-2 border-[#1e382b] pb-4 mb-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h2 className="text-2xl font-serif font-bold text-[#1e382b] uppercase tracking-tight">
+                    {selectedPayment.booking?.hall?.name || brandSettings.hallName || "CHAMKANI GATHERING HALL"}
+                  </h2>
+                  <p className="text-xs font-bold text-[#7a6f60] uppercase tracking-wider mt-0.5">
+                    Official Payment Installment Receipt
+                  </p>
+                  <p className="text-[11px] text-[#7a6f60] mt-0.5">
+                    Venue Location: {selectedPayment.booking?.hall?.city || "Authorized Event Venue"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="inline-block rounded-md bg-[#eaf5ef] border border-[#cce5d6] px-2.5 py-1 text-xs font-bold font-mono text-[#1e382b]">
+                    REC-{selectedPayment.receiptNumber}
+                  </span>
+                  <p className="text-[11px] text-[#7a6f60] font-mono mt-1">
+                    Date: {new Date(selectedPayment.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Top Bar (On-screen only) */}
+            <div className="flex items-center justify-between border-b border-[#e5ded4] pb-3 mb-4 print:hidden">
               <div>
                 <span className="text-xs font-bold text-emerald-800">Official Payment Slip</span>
                 <h3 className="font-serif text-xl text-[#1f2421] font-normal">Receipt #{selectedPayment.receiptNumber}</h3>
@@ -502,7 +530,7 @@ export default function OwnerPaymentsPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#7a6f60] font-medium">Hall Venue:</span>
-                  <span className="font-semibold text-[#1f2421]">{selectedPayment.booking?.hall?.name}</span>
+                  <span className="font-semibold text-[#1f2421]">{selectedPayment.booking?.hall?.name || brandSettings.hallName || "Chamkani Hall"}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#7a6f60] font-medium">Payment Date:</span>
@@ -527,9 +555,28 @@ export default function OwnerPaymentsPage() {
                   </span>
                 </div>
               </div>
+
+              {/* Official Printable Signatures (Visible only when printed) */}
+              <div className="hidden print:block pt-8 mt-6 border-t border-[#d6cec3]">
+                <div className="grid grid-cols-2 gap-12 text-center text-xs">
+                  <div>
+                    <div className="border-b border-[#1f2421] pb-8 mb-2" />
+                    <p className="font-bold text-[#1f2421]">Received By (Accountant / Owner)</p>
+                    <p className="text-[10px] text-[#7a6f60]">Official Signature & Stamp</p>
+                  </div>
+                  <div>
+                    <div className="border-b border-[#1f2421] pb-8 mb-2" />
+                    <p className="font-bold text-[#1f2421]">Paid By (Customer Signature)</p>
+                    <p className="text-[10px] text-[#7a6f60]">Signed by: {selectedPayment.booking?.customerName || "Customer"}</p>
+                  </div>
+                </div>
+                <p className="text-[9px] text-[#7a6f60] text-center mt-6">
+                  This document serves as an official payment voucher receipt issued by Chamkani Gathering Hall System.
+                </p>
+              </div>
             </div>
 
-            <div className="mt-6 flex justify-end border-t border-[#e5ded4] pt-3">
+            <div className="mt-6 flex justify-end border-t border-[#e5ded4] pt-3 print:hidden">
               <button
                 onClick={() => setSelectedPayment(null)}
                 className="rounded-lg border border-[#d6cec3] bg-white px-4 py-2 text-xs font-semibold text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"

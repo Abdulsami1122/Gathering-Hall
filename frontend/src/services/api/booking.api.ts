@@ -18,6 +18,8 @@ export interface Booking {
   commissionAmount: number;
   session?: "DAY" | "NIGHT";
   notes: string | null;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
   createdAt: string;
   hall?: { id: string; name: string; city: string; owner?: { id: string; name: string; phone: string | null } };
   customer?: any;
@@ -43,6 +45,8 @@ export interface CalendarAvailabilityEvent {
   holdExpiresAt?: string;
   reason?: string;
   notes?: string | null;
+  hallId?: string;
+  hallName?: string;
 }
 
 export const bookingApi = {
@@ -110,5 +114,25 @@ export const bookingApi = {
     }>("/bookings/availability", {
       params: { hallId, year, month },
     });
+  },
+
+  async moveToRecycleBin(id: string) {
+    return api.delete<{ booking: Booking }>(`/bookings/${id}`);
+  },
+
+  async getRecycleBin() {
+    return api.get<{ bookings: Booking[] }>("/bookings/recycle-bin");
+  },
+
+  async restoreFromRecycleBin(id: string) {
+    return api.post<{ booking: Booking }>(`/bookings/${id}/restore`);
+  },
+
+  async permanentlyDelete(id: string) {
+    return api.delete(`/bookings/${id}/permanent`);
+  },
+
+  async emptyRecycleBin() {
+    return api.delete<{ count: number; message: string }>("/bookings/recycle-bin/empty");
   },
 };

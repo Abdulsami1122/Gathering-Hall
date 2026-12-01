@@ -28,15 +28,15 @@ export class ReportService {
         prisma.user.count({ where: { role: Role.HALL_OWNER } }),
         prisma.user.count({ where: { role: Role.HALL_OWNER, status: OwnerStatus.APPROVED } }),
         prisma.user.count({ where: { role: Role.HALL_OWNER, status: OwnerStatus.PENDING } }),
-        prisma.booking.count(),
-        prisma.booking.count({ where: { status: BookingStatus.CONFIRMED } }),
-        prisma.booking.count({ where: { status: BookingStatus.HOLD } }),
-        prisma.booking.count({ where: { eventDate: { startsWith: currentMonthPrefix } } }),
+        prisma.booking.count({ where: { isDeleted: false } }),
+        prisma.booking.count({ where: { status: BookingStatus.CONFIRMED, isDeleted: false } }),
+        prisma.booking.count({ where: { status: BookingStatus.HOLD, isDeleted: false } }),
+        prisma.booking.count({ where: { eventDate: { startsWith: currentMonthPrefix }, isDeleted: false } }),
       ]);
 
       // Financials
       const allConfirmedBookings = await prisma.booking.findMany({
-        where: { status: BookingStatus.CONFIRMED },
+        where: { status: BookingStatus.CONFIRMED, isDeleted: false },
         select: {
           totalAmount: true,
           advanceAmount: true,
@@ -62,6 +62,7 @@ export class ReportService {
 
       // Recent 5 bookings
       const recentBookings = await prisma.booking.findMany({
+        where: { isDeleted: false },
         take: 5,
         orderBy: { createdAt: "desc" },
         include: {
@@ -110,15 +111,15 @@ export class ReportService {
         upcomingBookings,
       ] = await Promise.all([
         prisma.hall.count({ where: { ownerId } }),
-        prisma.booking.count({ where: { hall: { ownerId } } }),
-        prisma.booking.count({ where: { hall: { ownerId }, status: BookingStatus.CONFIRMED } }),
-        prisma.booking.count({ where: { hall: { ownerId }, status: BookingStatus.HOLD } }),
-        prisma.booking.count({ where: { hall: { ownerId }, eventDate: today, status: { in: ["HOLD", "CONFIRMED"] } } }),
-        prisma.booking.count({ where: { hall: { ownerId }, eventDate: { gte: today }, status: { in: ["HOLD", "CONFIRMED"] } } }),
+        prisma.booking.count({ where: { hall: { ownerId }, isDeleted: false } }),
+        prisma.booking.count({ where: { hall: { ownerId }, status: BookingStatus.CONFIRMED, isDeleted: false } }),
+        prisma.booking.count({ where: { hall: { ownerId }, status: BookingStatus.HOLD, isDeleted: false } }),
+        prisma.booking.count({ where: { hall: { ownerId }, eventDate: today, status: { in: ["HOLD", "CONFIRMED"] }, isDeleted: false } }),
+        prisma.booking.count({ where: { hall: { ownerId }, eventDate: { gte: today }, status: { in: ["HOLD", "CONFIRMED"] }, isDeleted: false } }),
       ]);
 
       const ownerBookings = await prisma.booking.findMany({
-        where: { hall: { ownerId }, status: BookingStatus.CONFIRMED },
+        where: { hall: { ownerId }, status: BookingStatus.CONFIRMED, isDeleted: false },
         select: {
           totalAmount: true,
           advanceAmount: true,
@@ -144,7 +145,7 @@ export class ReportService {
       const monthlyChart = await this.getMonthlyRevenueChart(ownerId);
 
       const recentBookings = await prisma.booking.findMany({
-        where: { hall: { ownerId } },
+        where: { hall: { ownerId }, isDeleted: false },
         take: 5,
         orderBy: { createdAt: "desc" },
         include: { hall: { select: { name: true } } },
@@ -155,6 +156,7 @@ export class ReportService {
           hall: { ownerId },
           eventDate: { gte: today },
           status: { in: [BookingStatus.HOLD, BookingStatus.CONFIRMED] },
+          isDeleted: false,
         },
         take: 5,
         orderBy: { eventDate: "asc" },
@@ -191,7 +193,7 @@ export class ReportService {
       months.push({ label, yearMonth });
     }
 
-    const where: any = { status: BookingStatus.CONFIRMED };
+    const where: any = { status: BookingStatus.CONFIRMED, isDeleted: false };
     if (ownerId) {
       where.hall = { ownerId };
     }
@@ -215,7 +217,7 @@ export class ReportService {
 
   async getCommissionReports() {
     const confirmedBookings = await prisma.booking.findMany({
-      where: { status: BookingStatus.CONFIRMED },
+      where: { status: BookingStatus.CONFIRMED, isDeleted: false },
       include: {
         hall: {
           select: {
@@ -315,7 +317,7 @@ export class ReportService {
       where,
       include: {
         bookings: {
-          where: { status: BookingStatus.CONFIRMED },
+          where: { status: BookingStatus.CONFIRMED, isDeleted: false },
           select: { totalAmount: true, advanceAmount: true, remainingAmount: true },
         },
       },

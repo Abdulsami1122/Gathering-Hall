@@ -47,9 +47,20 @@ export class BookingService {
       enrichedNotes = `[SESSION:${bookingSession}] ${enrichedNotes}`.trim();
     }
 
+    // STRICT SINGLE HALL ENFORCEMENT: For Hall Owner, automatically resolve to their single hall
+    let targetHallId = data.hallId;
+    if (user.role === Role.HALL_OWNER) {
+      const ownerHall = await prisma.hall.findFirst({
+        where: { ownerId: user.userId },
+      });
+      if (ownerHall) {
+        targetHallId = ownerHall.id;
+      }
+    }
+
     // Verify hall and ownership
     const hall = await prisma.hall.findUnique({
-      where: { id: data.hallId },
+      where: { id: targetHallId },
       include: { owner: true },
     });
     if (!hall) {
@@ -91,7 +102,7 @@ export class BookingService {
       const blockedDate = await tx.blockedDate.findUnique({
         where: {
           hallId_date: {
-            hallId: data.hallId,
+            hallId: targetHallId,
             date: data.eventDate,
           },
         },
@@ -108,7 +119,7 @@ export class BookingService {
       // 2. Check for active bookings on this date for the SAME session
       const activeBookings = await tx.booking.findMany({
         where: {
-          hallId: data.hallId,
+          hallId: targetHallId,
           eventDate: data.eventDate,
           status: {
             in: [BookingStatus.HOLD, BookingStatus.CONFIRMED, BookingStatus.BLOCKED],
@@ -164,7 +175,7 @@ export class BookingService {
       const newBooking = await tx.booking.create({
         data: {
           bookingNumber,
-          hallId: data.hallId,
+          hallId: targetHallId,
           customerId: customer.id,
           customerName: customer.name,
           customerPhone: customer.phone,
@@ -239,7 +250,9 @@ export class BookingService {
     const limit = Math.min(Math.max(params.limit || 20, 1), 100);
     const skip = (page - 1) * limit;
 
-    const where: Prisma.BookingWhereInput = {};
+    const where: Prisma.BookingWhereInput = {
+      isDeleted: false,
+    };
 
     // STRICT RBAC: Hall Owner can ONLY see bookings for their own halls!
     if (user.role === Role.HALL_OWNER) {
@@ -271,13 +284,100 @@ export class BookingService {
       ];
     }
 
+    // If status is BLOCKED, query the blocked_dates table
+    if ((params.status as string) === "BLOCKED") {
+      const blockedWhere: Prisma.BlockedDateWhereInput = {};
+      if (user.role === Role.HALL_OWNER) {
+        blockedWhere.hall = { ownerId: user.userId };
+      } else if (params.ownerId) {
+        blockedWhere.hall = { ownerId: params.ownerId };
+      }
+      if (params.hallId && params.hallId !== "ALL") {
+        blockedWhere.hallId = params.hallId;
+      }
+      if (params.eventDate) {
+        blockedWhere.date = params.eventDate;
+      }
+      if (params.search) {
+        const q = params.search.trim();
+        blockedWhere.OR = [
+          { reason: { contains: q, mode: "insensitive" } },
+          { hall: { name: { contains: q, mode: "insensitive" } } },
+        ];
+      }
+
+      const [totalBlocked, blockedDates] = await Promise.all([
+        prisma.blockedDate.count({ where: blockedWhere }),
+        prisma.blockedDate.findMany({
+          where: blockedWhere,
+          skip,
+          take: limit,
+          orderBy: { date: "desc" },
+          include: {
+            hall: {
+              select: {
+                id: true,
+                name: true,
+                city: true,
+                ownerId: true,
+                owner: { select: { id: true, name: true, phone: true } },
+              },
+            },
+          },
+        }),
+      ]);
+
+      const mappedBlockedBookings = blockedDates.map((bd) => {
+        const r = bd.reason || "";
+        const isDay = r.includes("[SESSION:DAY]");
+        const isNight = r.includes("[SESSION:NIGHT]");
+        const session: "DAY" | "NIGHT" | "BOTH" = isDay ? "DAY" : isNight ? "NIGHT" : "BOTH";
+        const cleanReason = r.replace(/\[SESSION:[^\]]+\]/g, "").trim() || "Hall Maintenance / Blocked";
+
+        return {
+          id: bd.id,
+          bookingNumber: `BLK-${bd.date.replace(/-/g, "")}-${bd.id.slice(0, 4).toUpperCase()}`,
+          hallId: bd.hallId,
+          hall: bd.hall,
+          customerId: bd.blockedBy || "SYSTEM",
+          customerName: cleanReason,
+          customerPhone: "Blocked Session",
+          eventDate: bd.date,
+          eventType: "OTHER",
+          status: "BLOCKED",
+          totalAmount: 0,
+          advanceAmount: 0,
+          remainingAmount: 0,
+          commissionRate: 0,
+          commissionAmount: 0,
+          session,
+          notes: bd.reason,
+          createdAt: bd.createdAt,
+          updatedAt: bd.createdAt,
+          isBlockedDate: true,
+          blockedDateId: bd.id,
+          payments: [],
+        };
+      });
+
+      return {
+        bookings: mappedBlockedBookings as any,
+        pagination: {
+          total: totalBlocked,
+          page,
+          limit,
+          totalPages: Math.ceil(totalBlocked / limit),
+        },
+      };
+    }
+
     const [total, bookings] = await Promise.all([
       prisma.booking.count({ where }),
       prisma.booking.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { eventDate: "desc" },
+        orderBy: { createdAt: "desc" },
         include: {
           hall: {
             select: {
@@ -295,6 +395,92 @@ export class BookingService {
         },
       }),
     ]);
+
+    // Also include blocked dates when viewing ALL bookings
+    if (!params.status || (params.status as string) === "ALL") {
+      const blockedWhere: Prisma.BlockedDateWhereInput = {};
+      if (user.role === Role.HALL_OWNER) {
+        blockedWhere.hall = { ownerId: user.userId };
+      } else if (params.ownerId) {
+        blockedWhere.hall = { ownerId: params.ownerId };
+      }
+      if (params.hallId && params.hallId !== "ALL") {
+        blockedWhere.hallId = params.hallId;
+      }
+      if (params.eventDate) {
+        blockedWhere.date = params.eventDate;
+      }
+      if (params.search) {
+        const q = params.search.trim();
+        blockedWhere.OR = [
+          { reason: { contains: q, mode: "insensitive" } },
+          { hall: { name: { contains: q, mode: "insensitive" } } },
+        ];
+      }
+
+      const blockedDates = await prisma.blockedDate.findMany({
+        where: blockedWhere,
+        take: limit,
+        orderBy: { date: "desc" },
+        include: {
+          hall: {
+            select: {
+              id: true,
+              name: true,
+              city: true,
+              ownerId: true,
+              owner: { select: { id: true, name: true, phone: true } },
+            },
+          },
+        },
+      });
+
+      const mappedBlocked = blockedDates.map((bd) => {
+        const r = bd.reason || "";
+        const isDay = r.includes("[SESSION:DAY]");
+        const isNight = r.includes("[SESSION:NIGHT]");
+        const session: "DAY" | "NIGHT" | "BOTH" = isDay ? "DAY" : isNight ? "NIGHT" : "BOTH";
+        const cleanReason = r.replace(/\[SESSION:[^\]]+\]/g, "").trim() || "Hall Maintenance / Blocked";
+
+        return {
+          id: bd.id,
+          bookingNumber: `BLK-${bd.date.replace(/-/g, "")}-${bd.id.slice(0, 4).toUpperCase()}`,
+          hallId: bd.hallId,
+          hall: bd.hall,
+          customerId: bd.blockedBy || "SYSTEM",
+          customerName: cleanReason,
+          customerPhone: "Blocked Session",
+          eventDate: bd.date,
+          eventType: "OTHER",
+          status: "BLOCKED",
+          totalAmount: 0,
+          advanceAmount: 0,
+          remainingAmount: 0,
+          commissionRate: 0,
+          commissionAmount: 0,
+          session,
+          notes: bd.reason,
+          createdAt: bd.createdAt,
+          updatedAt: bd.createdAt,
+          isBlockedDate: true,
+          blockedDateId: bd.id,
+          payments: [],
+        };
+      });
+
+      const combined = [...bookings, ...mappedBlocked].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const totalCombined = total + blockedDates.length;
+
+      return {
+        bookings: combined.slice(0, limit) as any,
+        pagination: {
+          total: totalCombined,
+          page,
+          limit,
+          totalPages: Math.ceil(totalCombined / limit),
+        },
+      };
+    }
 
     return {
       bookings,
@@ -466,7 +652,17 @@ export class BookingService {
     data: { hallId: string; date: string; reason: string; session?: "DAY" | "NIGHT" | "BOTH" },
     user: AuthPayload
   ) {
-    const hall = await prisma.hall.findUnique({ where: { id: data.hallId } });
+    let targetHallId = data.hallId;
+    if (user.role === Role.HALL_OWNER) {
+      const ownerHall = await prisma.hall.findFirst({
+        where: { ownerId: user.userId },
+      });
+      if (ownerHall) {
+        targetHallId = ownerHall.id;
+      }
+    }
+
+    const hall = await prisma.hall.findUnique({ where: { id: targetHallId } });
     if (!hall) {
       throw new Error("Hall not found.");
     }
@@ -488,7 +684,7 @@ export class BookingService {
     // Check if an active booking already exists for this specific session
     const activeBookings = await prisma.booking.findMany({
       where: {
-        hallId: data.hallId,
+        hallId: targetHallId,
         eventDate: data.date,
         status: { in: [BookingStatus.HOLD, BookingStatus.CONFIRMED, BookingStatus.BLOCKED] },
       },
@@ -511,7 +707,7 @@ export class BookingService {
     const existing = await prisma.blockedDate.findUnique({
       where: {
         hallId_date: {
-          hallId: data.hallId,
+          hallId: targetHallId,
           date: data.date,
         },
       },
@@ -527,7 +723,7 @@ export class BookingService {
 
     const blocked = await prisma.blockedDate.create({
       data: {
-        hallId: data.hallId,
+        hallId: targetHallId,
         date: data.date,
         reason: sessionTag,
         blockedBy: user.userId,
@@ -578,39 +774,61 @@ export class BookingService {
    * - GREEN: AVAILABLE
    */
   async getAvailability(hallId: string, year?: number, month?: number, user?: AuthPayload) {
-    const hall = await prisma.hall.findUnique({ where: { id: hallId } });
-    if (!hall) {
-      throw new Error("Hall not found.");
+    const isAll = !hallId || hallId === "ALL";
+    let halls: any[] = [];
+
+    if (isAll) {
+      if (user && user.role === Role.HALL_OWNER) {
+        halls = await prisma.hall.findMany({
+          where: { ownerId: user.userId, status: HallStatus.APPROVED },
+        });
+      } else {
+        halls = await prisma.hall.findMany({
+          where: { status: HallStatus.APPROVED },
+        });
+      }
+    } else {
+      const hall = await prisma.hall.findUnique({ where: { id: hallId } });
+      if (!hall) {
+        throw new Error("Hall not found.");
+      }
+      if (user && user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+        throw new Error("Access denied: You cannot view availability for another owner's hall.");
+      }
+      halls = [hall];
     }
 
-    // Hall Owner access check
-    if (user && user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
-      throw new Error("Access denied: You cannot view availability for another owner's hall.");
-    }
+    const hallIds = halls.map((h) => h.id);
 
-    // Fetch active bookings: HOLD and CONFIRMED
+    // Fetch active bookings: HOLD and CONFIRMED (exclude soft-deleted from recycle bin)
     const activeBookings = await prisma.booking.findMany({
       where: {
-        hallId,
+        hallId: { in: hallIds },
         status: { in: [BookingStatus.HOLD, BookingStatus.CONFIRMED] },
+        isDeleted: false,
       },
       include: {
+        hall: { select: { id: true, name: true, city: true } },
         customer: { select: { name: true, phone: true } },
       },
     });
 
     // Fetch blocked dates
     const blockedDates = await prisma.blockedDate.findMany({
-      where: { hallId },
+      where: { hallId: { in: hallIds } },
+      include: {
+        hall: { select: { id: true, name: true, city: true } },
+      },
     });
 
     // Map bookings to calendar events with explicit session
     const bookingEvents = activeBookings.map((b) => {
       const session: "DAY" | "NIGHT" = b.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY";
       const icon = session === "NIGHT" ? "🌙 Night" : "☀️ Day";
+      const hallSuffix = isAll && b.hall?.name ? ` • ${b.hall.name}` : "";
       return {
         id: b.id,
-        title: `${b.status === "CONFIRMED" ? "CONFIRMED" : "HOLD"}: ${icon} - ${b.customerName} (${b.eventType})`,
+        title: `${b.status === "CONFIRMED" ? "CONFIRMED" : "HOLD"}: ${icon} - ${b.customerName}${hallSuffix}`,
         start: b.eventDate,
         end: b.eventDate,
         status: b.status,
@@ -624,6 +842,8 @@ export class BookingService {
         remainingAmount: Number(b.remainingAmount),
         holdExpiresAt: b.holdExpiresAt,
         notes: b.notes,
+        hallId: b.hallId,
+        hallName: b.hall?.name,
       };
     });
 
@@ -633,31 +853,37 @@ export class BookingService {
       const r = bd.reason || "";
       const isDay = r.includes("[SESSION:DAY]") || r.includes("[SESSION:BOTH]") || !r.includes("[SESSION:");
       const isNight = r.includes("[SESSION:NIGHT]") || r.includes("[SESSION:BOTH]") || !r.includes("[SESSION:");
+      const hallSuffix = isAll && bd.hall?.name ? ` • ${bd.hall.name}` : "";
+      const cleanReason = bd.reason?.replace(/\[SESSION:[^\]]+\]/g, "").trim() || "Maintenance";
 
       if (isDay) {
         blockedEvents.push({
           id: `${bd.id}-day`,
           realId: bd.id,
-          title: `BLOCKED: ☀️ Day - ${bd.reason?.replace(/\[SESSION:[^\]]+\]/g, "").trim() || "Maintenance"}`,
+          title: `BLOCKED: ☀️ Day - ${cleanReason}${hallSuffix}`,
           start: bd.date,
           end: bd.date,
           status: "BLOCKED",
           session: "DAY",
           color: "BLACK",
           reason: bd.reason,
+          hallId: bd.hallId,
+          hallName: bd.hall?.name,
         });
       }
       if (isNight) {
         blockedEvents.push({
           id: `${bd.id}-night`,
           realId: bd.id,
-          title: `BLOCKED: 🌙 Night - ${bd.reason?.replace(/\[SESSION:[^\]]+\]/g, "").trim() || "Maintenance"}`,
+          title: `BLOCKED: 🌙 Night - ${cleanReason}${hallSuffix}`,
           start: bd.date,
           end: bd.date,
           status: "BLOCKED",
           session: "NIGHT",
           color: "BLACK",
           reason: bd.reason,
+          hallId: bd.hallId,
+          hallName: bd.hall?.name,
         });
       }
     }
@@ -665,9 +891,204 @@ export class BookingService {
     const events = [...bookingEvents, ...blockedEvents];
 
     return {
-      hall: { id: hall.id, name: hall.name, city: hall.city },
+      hall: isAll
+        ? { id: "ALL", name: "All My Halls", city: "All Locations" }
+        : { id: halls[0]?.id || "", name: halls[0]?.name || "Wedding Hall", city: halls[0]?.city || "" },
       events,
     };
+  }
+
+  /**
+   * RECYCLE BIN METHODS:
+   * Allows owners to soft-delete bookings into a Recycle Bin,
+   * completely removing them from active views, calendar availability, and reports.
+   * Owners can then Restore or Permanently Delete them.
+   */
+  async moveToRecycleBin(id: string, user: AuthPayload) {
+    const booking = await prisma.booking.findUnique({
+      where: { id },
+      include: { hall: true },
+    });
+
+    if (!booking) {
+      throw new Error("Booking not found.");
+    }
+
+    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+      throw new Error("Access denied: You do not own this hall booking.");
+    }
+
+    const updated = await prisma.booking.update({
+      where: { id },
+      data: {
+        isDeleted: true,
+        deletedAt: new Date(),
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: user.userId,
+        action: "BOOKING_MOVED_TO_RECYCLE_BIN",
+        details: { bookingId: id, bookingNumber: booking.bookingNumber, customerName: booking.customerName },
+      },
+    });
+
+    return updated;
+  }
+
+  async getRecycleBin(user: AuthPayload) {
+    const where: Prisma.BookingWhereInput = { isDeleted: true };
+    if (user.role === Role.HALL_OWNER) {
+      where.hall = { ownerId: user.userId };
+    }
+
+    const deletedBookings = await prisma.booking.findMany({
+      where,
+      orderBy: { deletedAt: "desc" },
+      include: {
+        hall: { select: { id: true, name: true, city: true } },
+        customer: true,
+      },
+    });
+
+    return { bookings: deletedBookings };
+  }
+
+  async restoreFromRecycleBin(id: string, user: AuthPayload) {
+    const booking = await prisma.booking.findUnique({
+      where: { id },
+      include: { hall: true },
+    });
+
+    if (!booking) {
+      throw new Error("Booking not found in Recycle Bin.");
+    }
+
+    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+      throw new Error("Access denied.");
+    }
+
+    // Check if another active booking exists on the same hall/date/session
+    const bookingSession = booking.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY";
+    const conflict = await prisma.booking.findFirst({
+      where: {
+        hallId: booking.hallId,
+        eventDate: booking.eventDate,
+        isDeleted: false,
+        status: { in: [BookingStatus.HOLD, BookingStatus.CONFIRMED] },
+        notes: { contains: `[SESSION:${bookingSession}]` },
+      },
+    });
+
+    if (conflict) {
+      throw new Error(
+        `Cannot restore: The ${bookingSession} session on ${booking.eventDate} is already reserved by another booking (${conflict.bookingNumber}).`
+      );
+    }
+
+    const restored = await prisma.booking.update({
+      where: { id },
+      data: {
+        isDeleted: false,
+        deletedAt: null,
+      },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: user.userId,
+        action: "BOOKING_RESTORED",
+        details: { bookingId: id, bookingNumber: booking.bookingNumber },
+      },
+    });
+
+    return restored;
+  }
+
+  async permanentlyDelete(id: string, user: AuthPayload) {
+    const booking = await prisma.booking.findUnique({
+      where: { id },
+      include: { hall: true },
+    });
+
+    if (!booking) {
+      throw new Error("Booking not found.");
+    }
+
+    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+      throw new Error("Access denied.");
+    }
+
+    // Cascade delete payments and history, and clean up orphaned customer
+    const customerId = booking.customerId;
+    await prisma.$transaction(async (tx) => {
+      await tx.payment.deleteMany({ where: { bookingId: id } });
+      await tx.bookingHistory.deleteMany({ where: { bookingId: id } });
+      await tx.booking.delete({ where: { id } });
+
+      if (customerId) {
+        const remainingActive = await tx.booking.count({
+          where: { customerId, isDeleted: false },
+        });
+        if (remainingActive === 0) {
+          await tx.customer.delete({ where: { id: customerId } }).catch(() => {});
+        }
+      }
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId: user.userId,
+        action: "BOOKING_PERMANENTLY_DELETED",
+        details: { bookingId: id, bookingNumber: booking.bookingNumber },
+      },
+    });
+
+    return { message: "Booking permanently deleted." };
+  }
+
+  async emptyRecycleBin(user: AuthPayload) {
+    const where: Prisma.BookingWhereInput = { isDeleted: true };
+    if (user.role === Role.HALL_OWNER) {
+      where.hall = { ownerId: user.userId };
+    }
+
+    const toDelete = await prisma.booking.findMany({
+      where,
+      select: { id: true },
+    });
+
+    const ids = toDelete.map((b) => b.id);
+    if (ids.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        await tx.payment.deleteMany({ where: { bookingId: { in: ids } } });
+        await tx.bookingHistory.deleteMany({ where: { bookingId: { in: ids } } });
+        await tx.booking.deleteMany({ where: { id: { in: ids } } });
+
+        // Clean up orphaned customers belonging to this owner who now have 0 active bookings
+        if (user.role === Role.HALL_OWNER) {
+          const ownerCustomers = await tx.customer.findMany({
+            where: { ownerId: user.userId },
+            include: { bookings: { where: { isDeleted: false } } },
+          });
+          const orphanIds = ownerCustomers.filter((c) => c.bookings.length === 0).map((c) => c.id);
+          if (orphanIds.length > 0) {
+            await tx.customer.deleteMany({ where: { id: { in: orphanIds } } });
+          }
+        }
+      });
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        userId: user.userId,
+        action: "RECYCLE_BIN_EMPTIED",
+        details: { deletedCount: ids.length },
+      },
+    });
+
+    return { count: ids.length, message: "Recycle bin emptied successfully." };
   }
 }
 

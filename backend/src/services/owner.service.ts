@@ -106,7 +106,7 @@ export class OwnerService {
     const ownersWithStats = await Promise.all(
       owners.map(async (o) => {
         const totalBookings = await prisma.booking.count({
-          where: { hall: { ownerId: o.id } },
+          where: { hall: { ownerId: o.id }, isDeleted: false },
         });
         return {
           ...o,
@@ -147,7 +147,7 @@ export class OwnerService {
 
     // Aggregate owner financials
     const bookings = await prisma.booking.findMany({
-      where: { hall: { ownerId: id } },
+      where: { hall: { ownerId: id }, isDeleted: false },
       select: {
         totalAmount: true,
         advanceAmount: true,

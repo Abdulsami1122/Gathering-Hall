@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -35,6 +36,15 @@ import {
   Clock,
   ArrowRight,
   Sparkles,
+  User,
+  Phone,
+  Mail,
+  MapPin,
+  Eye,
+  Printer,
+  Building2,
+  ExternalLink,
+  Unlock,
 } from "lucide-react";
 
 type CalendarViewMode = "month" | "week" | "agenda";
@@ -139,27 +149,41 @@ function parseSearchDate(query: string, referenceDate: Date): Date | null {
 export default function AvailabilityCalendarPage() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { sessionSettings } = useAuth();
+  const { sessionSettings, brandSettings } = useAuth();
 
-  // Hall Selection
-  const [selectedHallId, setSelectedHallId] = useState<string>(searchParams.get("hallId") || "");
+  // Calendar Date: Checks url ?date= or defaults to current date so all recent bookings are immediately visible
+  const requestedDateParam = searchParams.get("date");
+  const initialCalendarDate = useMemo(() => {
+    if (requestedDateParam) {
+      try {
+        const parsed = parseISO(requestedDateParam);
+        if (isValid(parsed)) return parsed;
+      } catch {}
+    }
+    return new Date();
+  }, [requestedDateParam]);
 
-  // Calendar State: Defaults to 13 January 2027 to mirror 100% the reference design
-  const [currentDate, setCurrentDate] = useState<Date>(new Date(2027, 0, 13));
+  const [currentDate, setCurrentDate] = useState<Date>(initialCalendarDate);
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [activeSession, setActiveSession] = useState<SessionType>("DAY");
 
-  // Selected date key (e.g. 13 January 2027 in reference)
-  const [selectedDateKey, setSelectedDateKey] = useState<string>("2027-01-13");
+  // Selected date key
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(
+    requestedDateParam || format(initialCalendarDate, "yyyy-MM-dd")
+  );
 
   // Search & Date Availability Checker State
   const [searchQuery, setSearchQuery] = useState("");
   const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
+  // Customer & Booking Details Modal State (Opened when clicking a booked session)
+  const [viewBookingEvent, setViewBookingEvent] = useState<CalendarAvailabilityEvent | null>(null);
+
   // Booking Modal State
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
   const [bookingForm, setBookingForm] = useState<{
+    hallId: string;
     customerName: string;
     customerPhone: string;
     customerEmail: string;
@@ -173,11 +197,12 @@ export default function AvailabilityCalendarPage() {
     holdHours: number;
     notes: string;
   }>({
+    hallId: "",
     customerName: "",
     customerPhone: "",
     customerEmail: "",
     customerAddress: "",
-    eventDate: "2027-01-13",
+    eventDate: format(new Date(), "yyyy-MM-dd"),
     session: "DAY" as SessionType,
     eventType: "BARAT",
     status: "CONFIRMED" as "HOLD" | "CONFIRMED",
@@ -198,7 +223,8 @@ export default function AvailabilityCalendarPage() {
   // Block Date Modal State
   const [blockModalOpen, setBlockModalOpen] = useState(false);
   const [blockForm, setBlockForm] = useState({
-    date: "2027-01-13",
+    hallId: "",
+    date: format(new Date(), "yyyy-MM-dd"),
     session: "BOTH" as "DAY" | "NIGHT" | "BOTH",
     reason: "Hall Maintenance",
   });
@@ -215,18 +241,17 @@ export default function AvailabilityCalendarPage() {
     },
   });
 
-  // Ensure active hall selection always points to an active hall
-  useEffect(() => {
-    if (hallsData && hallsData.length > 0) {
-      if (!selectedHallId || !hallsData.some((h) => h.id === selectedHallId)) {
-        setSelectedHallId(hallsData[0].id);
-      }
-    } else if (hallsData && hallsData.length === 0) {
-      setSelectedHallId("");
-    }
-  }, [hallsData, selectedHallId]);
+  // Single Hall Identity
+  const singleHall = hallsData?.[0] || null;
+  const hallDisplayName = brandSettings.hallName || singleHall?.name || "Chamkani Hall";
+  const activeHallId = singleHall?.id || "ALL";
 
-  const activeHallId = selectedHallId || (hallsData && hallsData[0]?.id) || "";
+  useEffect(() => {
+    if (singleHall?.id) {
+      setBookingForm((prev) => ({ ...prev, hallId: singleHall.id }));
+      setBlockForm((prev) => ({ ...prev, hallId: singleHall.id }));
+    }
+  }, [singleHall]);
 
   // Fetch Availability for Selected Hall
   const { data: availabilityData } = useQuery({
@@ -242,16 +267,58 @@ export default function AvailabilityCalendarPage() {
     refetchOnWindowFocus: true,
   });
 
-  // Map of date string "YYYY-MM-DD" -> { DAY?: event, NIGHT?: event }
+  // Fetch full booking details when owner clicks a booked session
+  const { data: fullBookingData } = useQuery({
+    queryKey: ["calendar-booking-detail", viewBookingEvent?.id],
+    queryFn: async () => {
+      if (!viewBookingEvent?.id || viewBookingEvent.status === "BLOCKED") return null;
+      const targetId = viewBookingEvent.realId || viewBookingEvent.id;
+      try {
+        const res = await bookingApi.getById(targetId);
+        return res?.booking || null;
+      } catch {
+        return null;
+      }
+    },
+    enabled: !!viewBookingEvent?.id && viewBookingEvent.status !== "BLOCKED",
+  });
+
+  // Map of date string "YYYY-MM-DD" -> { DAY?: event, NIGHT?: event, dayEvents: event[], nightEvents: event[], allEvents: event[] }
   const availabilityMap = useMemo(() => {
-    const map = new Map<string, { DAY?: CalendarAvailabilityEvent; NIGHT?: CalendarAvailabilityEvent }>();
+    const map = new Map<
+      string,
+      {
+        DAY?: CalendarAvailabilityEvent;
+        NIGHT?: CalendarAvailabilityEvent;
+        dayEvents: CalendarAvailabilityEvent[];
+        nightEvents: CalendarAvailabilityEvent[];
+        allEvents: CalendarAvailabilityEvent[];
+      }
+    >();
     if (!availabilityData?.events) return map;
 
     for (const evt of availabilityData.events) {
       const dateKey = evt.start; // "YYYY-MM-DD"
       const session = evt.session || "DAY";
-      const existing = map.get(dateKey) || {};
-      existing[session] = evt;
+      const existing = map.get(dateKey) || {
+        dayEvents: [],
+        nightEvents: [],
+        allEvents: [],
+      };
+
+      if (session === "DAY") {
+        existing.dayEvents.push(evt);
+        if (!existing.DAY || evt.status === "CONFIRMED" || (evt.status === "HOLD" && existing.DAY.status !== "CONFIRMED")) {
+          existing.DAY = evt;
+        }
+      } else {
+        existing.nightEvents.push(evt);
+        if (!existing.NIGHT || evt.status === "CONFIRMED" || (evt.status === "HOLD" && existing.NIGHT.status !== "CONFIRMED")) {
+          existing.NIGHT = evt;
+        }
+      }
+
+      existing.allEvents.push(evt);
       map.set(dateKey, existing);
     }
     return map;
@@ -388,13 +455,15 @@ export default function AvailabilityCalendarPage() {
     if (viewMode === "month") {
       const prevM = subMonths(currentDate, 1);
       setCurrentDate(prevM);
-      setSelectedDateKey(format(prevM, "yyyy-MM-13"));
+      setSelectedDateKey(format(prevM, "yyyy-MM-01"));
     } else if (viewMode === "week") {
-      setCurrentDate(subWeeks(currentDate, 1));
+      const prevW = subWeeks(currentDate, 1);
+      setCurrentDate(prevW);
+      setSelectedDateKey(format(prevW, "yyyy-MM-dd"));
     } else {
       const prevM = subMonths(currentDate, 1);
       setCurrentDate(prevM);
-      setSelectedDateKey(format(prevM, "yyyy-MM-13"));
+      setSelectedDateKey(format(prevM, "yyyy-MM-01"));
     }
   };
 
@@ -402,33 +471,39 @@ export default function AvailabilityCalendarPage() {
     if (viewMode === "month") {
       const nextM = addMonths(currentDate, 1);
       setCurrentDate(nextM);
-      setSelectedDateKey(format(nextM, "yyyy-MM-13"));
+      setSelectedDateKey(format(nextM, "yyyy-MM-01"));
     } else if (viewMode === "week") {
-      setCurrentDate(addWeeks(currentDate, 1));
+      const nextW = addWeeks(currentDate, 1);
+      setCurrentDate(nextW);
+      setSelectedDateKey(format(nextW, "yyyy-MM-dd"));
     } else {
       const nextM = addMonths(currentDate, 1);
       setCurrentDate(nextM);
-      setSelectedDateKey(format(nextM, "yyyy-MM-13"));
+      setSelectedDateKey(format(nextM, "yyyy-MM-01"));
     }
   };
 
   // Helper to open booking modal for a specific date and session
-  const openBookingFor = (dateStr: string, session: SessionType = "DAY") => {
+  const openBookingFor = (dateStr: string, session: SessionType = "DAY", prefHallId?: string) => {
+    const defaultHall = prefHallId || (activeHallId !== "ALL" ? activeHallId : (hallsData?.[0]?.id || ""));
     setBookingForm((prev) => ({
       ...prev,
       eventDate: dateStr,
       session,
+      hallId: defaultHall,
     }));
     setBookingError(null);
     setBookingModalOpen(true);
   };
 
   // Helper to open block modal for a specific date
-  const openBlockFor = (dateStr: string, session: "DAY" | "NIGHT" | "BOTH" = "BOTH") => {
+  const openBlockFor = (dateStr: string, session: "DAY" | "NIGHT" | "BOTH" = "BOTH", prefHallId?: string) => {
+    const defaultHall = prefHallId || (activeHallId !== "ALL" ? activeHallId : (hallsData?.[0]?.id || ""));
     setBlockForm((prev) => ({
       ...prev,
       date: dateStr,
       session,
+      hallId: defaultHall,
     }));
     setBlockError(null);
     setBlockModalOpen(true);
@@ -438,10 +513,24 @@ export default function AvailabilityCalendarPage() {
   const createBookingMutation = useMutation({
     mutationFn: (data: any) => bookingApi.create(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["hall-availability", activeHallId] });
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
       queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
       queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
       setBookingModalOpen(false);
+      // Immediately jump to the booked date so the owner sees it instantly!
+      if (bookingForm.eventDate) {
+        try {
+          const d = parseISO(bookingForm.eventDate);
+          if (isValid(d)) {
+            setCurrentDate(d);
+            setSelectedDateKey(bookingForm.eventDate);
+          }
+        } catch {}
+      }
     },
     onError: (err: any) => {
       setBookingError(err?.response?.data?.message || err?.message || "Failed to create booking.");
@@ -451,7 +540,9 @@ export default function AvailabilityCalendarPage() {
   const blockDateMutation = useMutation({
     mutationFn: (data: any) => bookingApi.blockDate(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["hall-availability", activeHallId] });
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
       setBlockModalOpen(false);
     },
     onError: (err: any) => {
@@ -459,30 +550,44 @@ export default function AvailabilityCalendarPage() {
     },
   });
 
+  const unblockMutation = useMutation({
+    mutationFn: (id: string) => bookingApi.unblockDate(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to reopen date.");
+    },
+  });
+
   const handleBookingSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setBookingError(null);
-    if (!activeHallId) {
-      setBookingError("Please select a hall first.");
+    const targetHallId = activeHallId !== "ALL" ? activeHallId : (bookingForm.hallId || hallsData?.[0]?.id || "");
+    if (!targetHallId) {
+      setBookingError("Please select a hall venue first.");
       return;
     }
     createBookingMutation.mutate({
       ...bookingForm,
       totalAmount: Number(bookingForm.totalAmount) || 0,
       advanceAmount: Number(bookingForm.advanceAmount) || 0,
-      hallId: activeHallId,
+      hallId: targetHallId,
     });
   };
 
   const handleBlockSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setBlockError(null);
-    if (!activeHallId) {
-      setBlockError("Please select a hall first.");
+    const targetHallId = activeHallId !== "ALL" ? activeHallId : (blockForm.hallId || hallsData?.[0]?.id || "");
+    if (!targetHallId) {
+      setBlockError("Please select a hall venue first.");
       return;
     }
     blockDateMutation.mutate({
-      hallId: activeHallId,
+      hallId: targetHallId,
       date: blockForm.date,
       reason: blockForm.reason,
       session: blockForm.session,
@@ -519,9 +624,9 @@ export default function AvailabilityCalendarPage() {
   return (
     <div className="w-full min-h-full lg:h-full lg:max-h-full p-3 sm:p-4 lg:px-4 lg:py-2 bg-[#f5f0e8] text-[#1f2421] flex flex-col gap-3.5 lg:gap-2 lg:justify-between select-none font-sans overflow-y-auto lg:overflow-hidden pb-16 lg:pb-0">
       {/* ============================================================== */}
-      {/* 1. TOP HEADER SECTION (Title, Subtitle, Hall Dropdown, Actions)*/}
+      {/* 1. TOP HEADER SECTION (Title, Subtitle, Search Bar, Actions)   */}
       {/* ============================================================== */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5 shrink-0">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-2.5 shrink-0">
         <div>
           <h1 className="font-serif text-xl sm:text-2xl font-normal text-[#1f2421] tracking-tight leading-tight">
             Availability
@@ -531,29 +636,247 @@ export default function AvailabilityCalendarPage() {
           </p>
         </div>
 
-        {/* Right Controls: Hall Select, Block date, New booking */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-          {/* Hall Selector Dropdown */}
-          <div className="relative w-full sm:w-auto">
-            <select
-              value={activeHallId}
-              onChange={(e) => setSelectedHallId(e.target.value)}
-              className="w-full appearance-none rounded-lg border border-[#d6cec3] bg-white pl-3 pr-8 py-2 text-xs sm:text-sm text-[#1f2421] font-medium outline-none cursor-pointer hover:border-[#b8ad9e] transition shadow-2xs"
-            >
-              {hallsData && hallsData.length > 0 ? (
-                hallsData.map((hall) => (
-                  <option key={hall.id} value={hall.id}>
-                    {hall.name}, {hall.city}
-                  </option>
-                ))
-              ) : (
-                <option value="">No Active Halls Available</option>
+        {/* Right Controls: Date Search Area, Block date, New booking */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+          {/* Date Availability Search Bar & Live Checker */}
+          <div ref={searchContainerRef} className="relative w-full sm:w-64 md:w-72 xl:w-80">
+            <div className="relative flex items-center">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#7a6f60]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onFocus={() => {
+                  if (searchQuery.trim()) setSearchDropdownOpen(true);
+                }}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    if (searchDateAvailability) {
+                      selectDateAndJump(searchDateAvailability.date);
+                    } else if (matchingEvents.length > 0) {
+                      const d = parseISO(matchingEvents[0].start);
+                      if (isValid(d)) selectDateAndJump(d);
+                    }
+                  } else if (e.key === "Escape") {
+                    setSearchDropdownOpen(false);
+                  }
+                }}
+                placeholder="Search date (e.g. 15 Jan) or customer..."
+                className="w-full rounded-lg border border-[#d6cec3] bg-white py-2 pl-9 pr-8 text-xs sm:text-sm text-[#1f2421] placeholder-[#7a6f60] focus:border-[#1e382b] focus:ring-1 focus:ring-[#1e382b]/30 focus:outline-none transition shadow-2xs font-medium"
+              />
+
+              {/* Clear Button */}
+              {searchQuery && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSearchDropdownOpen(false);
+                    }}
+                    className="rounded-full p-1 text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer"
+                    title="Clear search"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
               )}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#7a7368]" />
+            </div>
+
+            {/* Floating Dropdown Results: Checks Date Availability Live */}
+            {searchDropdownOpen && searchQuery.trim() && (
+              <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-full sm:w-[380px] rounded-2xl border border-[#e5ded4] bg-white shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                {searchDateAvailability ? (
+                  <div className="p-3.5 space-y-3">
+                    {/* Header with Date & Overall Status Badge */}
+                    <div className="flex items-start justify-between gap-2 border-b border-[#e5ded4] pb-2.5">
+                      <div>
+                        <span className="text-[10px] uppercase font-bold tracking-wider text-[#7a6f60] block">
+                          Availability Check
+                        </span>
+                        <h4 className="font-serif text-sm sm:text-base font-bold text-[#1f2421]">
+                          {searchDateAvailability.formattedDate}
+                        </h4>
+                      </div>
+                      <div>
+                        {searchDateAvailability.isBothAvailable ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
+                            Available
+                          </span>
+                        ) : searchDateAvailability.isFullyBooked ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#fad0d0] bg-[#fdf2f2] px-2.5 py-0.5 text-[11px] font-semibold text-[#991b1b]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#dc2626]" />
+                            Fully Booked
+                          </span>
+                        ) : searchDateAvailability.isBlocked ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
+                            <span className="h-1.5 w-1.5 rounded-full bg-slate-700" />
+                            Date Blocked
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[11px] font-semibold text-[#8a5d12]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" />
+                            Partially Available
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Day & Night Breakdown Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {/* Day Session Card */}
+                      <div className="p-2.5 rounded-xl border border-[#e5ded4] bg-[#faf7f2] flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#1f2421] flex items-center gap-1">
+                              <SunMedium className="h-3.5 w-3.5 text-amber-600" /> Day
+                            </span>
+                            {searchDateAvailability.isDayAvailable ? (
+                              <span className="text-[10px] font-bold text-[#1b5e20] bg-[#eaf5ef] px-2 py-0.5 rounded-full">
+                                Available
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-[#991b1b] bg-[#fdf2f2] px-2 py-0.5 rounded-full">
+                                {searchDateAvailability.dayEvt?.status || "Unavailable"}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#7a6f60] mt-1">
+                            {searchDateAvailability.isDayAvailable
+                              ? `Open (${getSessionHoursLabel("DAY", sessionSettings)})`
+                              : `${searchDateAvailability.dayEvt?.customerName || "Reserved"}`}
+                          </p>
+                        </div>
+                        {searchDateAvailability.isDayAvailable ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectDateAndJump(searchDateAvailability.date);
+                              openBookingFor(searchDateAvailability.dateKey, "DAY");
+                            }}
+                            className="mt-2 text-center py-1 px-2 rounded-lg bg-[#1e382b] text-white text-[11px] font-semibold hover:bg-[#162a20] transition cursor-pointer"
+                          >
+                            Book Day
+                          </button>
+                        ) : searchDateAvailability.dayEvt && searchDateAvailability.dayEvt.status !== "BLOCKED" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectDateAndJump(searchDateAvailability.date);
+                              setViewBookingEvent(searchDateAvailability.dayEvt!);
+                              setSearchDropdownOpen(false);
+                            }}
+                            className="mt-2 text-center py-1 px-2 rounded-lg bg-white border border-[#e5ded4] text-[#1e382b] text-[11px] font-semibold hover:bg-[#faf7f2] transition cursor-pointer flex items-center justify-center gap-1"
+                          >
+                            <Eye className="h-3 w-3" /> View Details
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {/* Night Session Card */}
+                      <div className="p-2.5 rounded-xl border border-[#e5ded4] bg-[#faf7f2] flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#1f2421] flex items-center gap-1">
+                              <Moon className="h-3.5 w-3.5 text-indigo-600" /> Night
+                            </span>
+                            {searchDateAvailability.isNightAvailable ? (
+                              <span className="text-[10px] font-bold text-[#1b5e20] bg-[#eaf5ef] px-2 py-0.5 rounded-full">
+                                Available
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-[#991b1b] bg-[#fdf2f2] px-2 py-0.5 rounded-full">
+                                {searchDateAvailability.nightEvt?.status || "Unavailable"}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#7a6f60] mt-1">
+                            {searchDateAvailability.isNightAvailable
+                              ? `Open (${getSessionHoursLabel("NIGHT", sessionSettings)})`
+                              : `${searchDateAvailability.nightEvt?.customerName || "Reserved"}`}
+                          </p>
+                        </div>
+                        {searchDateAvailability.isNightAvailable ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectDateAndJump(searchDateAvailability.date);
+                              openBookingFor(searchDateAvailability.dateKey, "NIGHT");
+                            }}
+                            className="mt-2 text-center py-1 px-2 rounded-lg bg-[#1e382b] text-white text-[11px] font-semibold hover:bg-[#162a20] transition cursor-pointer"
+                          >
+                            Book Night
+                          </button>
+                        ) : searchDateAvailability.nightEvt && searchDateAvailability.nightEvt.status !== "BLOCKED" ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectDateAndJump(searchDateAvailability.date);
+                              setViewBookingEvent(searchDateAvailability.nightEvt!);
+                              setSearchDropdownOpen(false);
+                            }}
+                            className="mt-2 text-center py-1 px-2 rounded-lg bg-white border border-[#e5ded4] text-[#1e382b] text-[11px] font-semibold hover:bg-[#faf7f2] transition cursor-pointer flex items-center justify-center gap-1"
+                          >
+                            <Eye className="h-3 w-3" /> View Details
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Jump to Date Button */}
+                    <button
+                      type="button"
+                      onClick={() => selectDateAndJump(searchDateAvailability.date)}
+                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#faf7f2] hover:bg-[#ebe3d7] border border-[#d6cec3] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
+                    >
+                      <span>View on Calendar</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-[#1e382b]" />
+                    </button>
+                  </div>
+                ) : matchingEvents.length > 0 ? (
+                  <div className="p-3 space-y-1.5 divide-y divide-[#e5ded4]">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-[#7a6f60] block px-1 pb-1">
+                      Matching Reservations
+                    </span>
+                    {matchingEvents.map((evt) => (
+                      <div
+                        key={evt.id}
+                        onClick={() => {
+                          const d = parseISO(evt.start);
+                          if (isValid(d)) selectDateAndJump(d);
+                        }}
+                        className="pt-2 pb-1.5 px-2 hover:bg-[#faf7f2] rounded-xl cursor-pointer transition flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-[#1f2421]">{evt.customerName || evt.title}</p>
+                          <p className="text-[11px] text-[#7a6f60]">
+                            {evt.start} • {evt.session === "NIGHT" ? "🌙 Night" : "☀️ Day"}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-semibold bg-[#eaf5ef] text-[#1b5e20] px-2 py-0.5 rounded-full border border-[#cce5d6]">
+                          {evt.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-4 text-center text-xs text-[#7a6f60]">
+                    <p className="font-semibold text-[#1f2421]">No date or booking found</p>
+                    <p className="text-[11px] mt-1 text-[#7a6f60]">
+                      Try typing e.g. <span className="font-mono font-bold text-[#1e382b]">"15 Jan"</span>,{" "}
+                      <span className="font-mono font-bold text-[#1e382b]">"2027-01-13"</span>, or a customer name.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center shrink-0">
             {/* Block Date Button */}
             <button
               onClick={() => openBlockFor(selectedDateKey || format(currentDate, "yyyy-MM-dd"), "BOTH")}
@@ -574,280 +897,77 @@ export default function AvailabilityCalendarPage() {
       </div>
 
       {/* ============================================================== */}
-      {/* 2. SUB-HEADER BAR (Month/Week/Agenda Tabs + Month Navigation + Date Availability Search) */}
+      {/* 2. SUB-HEADER BAR (Month/Week/Agenda Tabs + Month Navigation)  */}
       {/* ============================================================== */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 sm:gap-4 shrink-0">
-        <div className="flex flex-wrap items-center gap-2 sm:gap-4">
-          {/* Left: View Mode Segmented Switcher */}
-          <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-lg bg-[#ebe3d7] p-1 shrink-0">
-            <button
-              onClick={() => setViewMode("month")}
-              className={`rounded-md py-1.5 px-3 sm:px-2.5 sm:py-0.5 text-xs font-medium transition cursor-pointer text-center ${
-                viewMode === "month"
-                  ? "bg-white text-[#1f2421] shadow-2xs font-bold"
-                  : "text-[#5c564d] hover:text-[#1f2421]"
-              }`}
-            >
-              Month
-            </button>
-            <button
-              onClick={() => setViewMode("week")}
-              className={`rounded-md py-1.5 px-3 sm:px-2.5 sm:py-0.5 text-xs font-medium transition cursor-pointer text-center ${
-                viewMode === "week"
-                  ? "bg-white text-[#1f2421] shadow-2xs font-bold"
-                  : "text-[#5c564d] hover:text-[#1f2421]"
-              }`}
-            >
-              Week
-            </button>
-            <button
-              onClick={() => setViewMode("agenda")}
-              className={`rounded-md py-1.5 px-3 sm:px-2.5 sm:py-0.5 text-xs font-medium transition cursor-pointer text-center ${
-                viewMode === "agenda"
-                  ? "bg-white text-[#1f2421] shadow-2xs font-bold"
-                  : "text-[#5c564d] hover:text-[#1f2421]"
-              }`}
-            >
-              Agenda
-            </button>
-          </div>
-
-          {/* Month Navigation (< January 2027 >) */}
-          <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-2.5 shrink-0 bg-[#faf7f2] sm:bg-transparent p-1 sm:p-0 rounded-lg border border-[#e5ded4] sm:border-0">
-            <button
-              onClick={handlePrev}
-              className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-[#d6cec3] bg-white text-[#1f2421] hover:bg-[#f7f3ec] transition cursor-pointer shadow-2xs active:scale-95"
-              aria-label="Previous month"
-            >
-              <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-            </button>
-
-            <h2 className="font-serif text-base sm:text-lg font-normal text-[#1f2421] min-w-[120px] sm:min-w-[130px] text-center select-none">
-              {format(currentDate, "MMMM yyyy")}
-            </h2>
-
-            <button
-              onClick={handleNext}
-              className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-[#d6cec3] bg-white text-[#1f2421] hover:bg-[#f7f3ec] transition cursor-pointer shadow-2xs active:scale-95"
-              aria-label="Next month"
-            >
-              <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-            </button>
-          </div>
+      <div className="flex flex-wrap items-center justify-start gap-2.5 sm:gap-4 shrink-0">
+        {/* Left: View Mode Segmented Switcher */}
+        <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-lg bg-[#ebe3d7] p-1 shrink-0 w-full sm:w-auto">
+          <button
+            onClick={() => setViewMode("month")}
+            className={`rounded-md py-1.5 px-3 sm:px-2.5 sm:py-0.5 text-xs font-medium transition cursor-pointer text-center ${
+              viewMode === "month"
+                ? "bg-white text-[#1f2421] shadow-2xs font-bold"
+                : "text-[#5c564d] hover:text-[#1f2421]"
+            }`}
+          >
+            Month
+          </button>
+          <button
+            onClick={() => setViewMode("week")}
+            className={`rounded-md py-1.5 px-3 sm:px-2.5 sm:py-0.5 text-xs font-medium transition cursor-pointer text-center ${
+              viewMode === "week"
+                ? "bg-white text-[#1f2421] shadow-2xs font-bold"
+                : "text-[#5c564d] hover:text-[#1f2421]"
+            }`}
+          >
+            Week
+          </button>
+          <button
+            onClick={() => setViewMode("agenda")}
+            className={`rounded-md py-1.5 px-3 sm:px-2.5 sm:py-0.5 text-xs font-medium transition cursor-pointer text-center ${
+              viewMode === "agenda"
+                ? "bg-white text-[#1f2421] shadow-2xs font-bold"
+                : "text-[#5c564d] hover:text-[#1f2421]"
+            }`}
+          >
+            Agenda
+          </button>
         </div>
 
-        {/* Right: Date Availability Search Bar & Live Checker */}
-        <div ref={searchContainerRef} className="relative w-full lg:w-80 xl:w-96">
-          <div className="relative flex items-center">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#7a6f60]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onFocus={() => {
-                if (searchQuery.trim()) setSearchDropdownOpen(true);
-              }}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setSearchDropdownOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  if (searchDateAvailability) {
-                    selectDateAndJump(searchDateAvailability.date);
-                  } else if (matchingEvents.length > 0) {
-                    const d = parseISO(matchingEvents[0].start);
-                    if (isValid(d)) selectDateAndJump(d);
-                  }
-                } else if (e.key === "Escape") {
-                  setSearchDropdownOpen(false);
-                }
-              }}
-              placeholder="Search date (e.g. 15 Jan, 2027-01-13) or customer..."
-              className="w-full rounded-xl border border-[#d6cec3] bg-white/90 py-1.5 pl-9 pr-8 text-xs text-[#1f2421] placeholder-[#7a6f60] focus:border-[#1e382b] focus:ring-1 focus:ring-[#1e382b]/30 focus:outline-none transition shadow-2xs font-medium"
-            />
+        {/* Month Navigation (< Month Year >) + Today Button */}
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-2.5 shrink-0 w-full sm:w-auto bg-[#faf7f2] sm:bg-transparent p-1 sm:p-0 rounded-lg border border-[#e5ded4] sm:border-0">
+          <button
+            onClick={handlePrev}
+            className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-[#d6cec3] bg-white text-[#1f2421] hover:bg-[#f7f3ec] transition cursor-pointer shadow-2xs active:scale-95"
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+          </button>
 
-            {/* Clear Button */}
-            {searchQuery && (
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setSearchDropdownOpen(false);
-                  }}
-                  className="rounded-full p-1 text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer"
-                  title="Clear search"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            )}
-          </div>
+          <h2 className="font-serif text-base sm:text-lg font-normal text-[#1f2421] min-w-[120px] sm:min-w-[130px] text-center select-none">
+            {format(currentDate, "MMMM yyyy")}
+          </h2>
 
-          {/* Floating Dropdown Results: Checks Date Availability Live */}
-          {searchDropdownOpen && searchQuery.trim() && (
-            <div className="absolute right-0 top-full mt-1.5 w-full sm:w-[380px] rounded-2xl border border-[#e5ded4] bg-white shadow-xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-              {searchDateAvailability ? (
-                <div className="p-3.5 space-y-3">
-                  {/* Header with Date & Overall Status Badge */}
-                  <div className="flex items-start justify-between gap-2 border-b border-[#e5ded4] pb-2.5">
-                    <div>
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-[#7a6f60] block">
-                        Availability Check
-                      </span>
-                      <h4 className="font-serif text-sm sm:text-base font-bold text-[#1f2421]">
-                        {searchDateAvailability.formattedDate}
-                      </h4>
-                    </div>
-                    <div>
-                      {searchDateAvailability.isBothAvailable ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
-                          Available
-                        </span>
-                      ) : searchDateAvailability.isFullyBooked ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#fad0d0] bg-[#fdf2f2] px-2.5 py-0.5 text-[11px] font-semibold text-[#991b1b]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#dc2626]" />
-                          Fully Booked
-                        </span>
-                      ) : searchDateAvailability.isBlocked ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-700" />
-                          Date Blocked
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[11px] font-semibold text-[#8a5d12]">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" />
-                          Partially Available
-                        </span>
-                      )}
-                    </div>
-                  </div>
+          <button
+            onClick={handleNext}
+            className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-lg border border-[#d6cec3] bg-white text-[#1f2421] hover:bg-[#f7f3ec] transition cursor-pointer shadow-2xs active:scale-95"
+            aria-label="Next month"
+          >
+            <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+          </button>
 
-                  {/* Day & Night Breakdown Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                    {/* Day Session Card */}
-                    <div className="p-2.5 rounded-xl border border-[#e5ded4] bg-[#faf7f2] flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-[#1f2421] flex items-center gap-1">
-                            <SunMedium className="h-3.5 w-3.5 text-amber-600" /> Day
-                          </span>
-                          {searchDateAvailability.isDayAvailable ? (
-                            <span className="text-[10px] font-bold text-[#1b5e20] bg-[#eaf5ef] px-2 py-0.5 rounded-full">
-                              Available
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-[#991b1b] bg-[#fdf2f2] px-2 py-0.5 rounded-full">
-                              {searchDateAvailability.dayEvt?.status || "Unavailable"}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-[#7a6f60] mt-1">
-                          {searchDateAvailability.isDayAvailable
-                            ? `Open (${getSessionHoursLabel("DAY", sessionSettings)})`
-                            : `${searchDateAvailability.dayEvt?.customerName || "Reserved"}`}
-                        </p>
-                      </div>
-                      {searchDateAvailability.isDayAvailable && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            selectDateAndJump(searchDateAvailability.date);
-                            openBookingFor(searchDateAvailability.dateKey, "DAY");
-                          }}
-                          className="mt-2 text-center py-1 px-2 rounded-lg bg-[#1e382b] text-white text-[11px] font-semibold hover:bg-[#162a20] transition cursor-pointer"
-                        >
-                          Book Day
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Night Session Card */}
-                    <div className="p-2.5 rounded-xl border border-[#e5ded4] bg-[#faf7f2] flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-[#1f2421] flex items-center gap-1">
-                            <Moon className="h-3.5 w-3.5 text-indigo-600" /> Night
-                          </span>
-                          {searchDateAvailability.isNightAvailable ? (
-                            <span className="text-[10px] font-bold text-[#1b5e20] bg-[#eaf5ef] px-2 py-0.5 rounded-full">
-                              Available
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-bold text-[#991b1b] bg-[#fdf2f2] px-2 py-0.5 rounded-full">
-                              {searchDateAvailability.nightEvt?.status || "Unavailable"}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-[#7a6f60] mt-1">
-                          {searchDateAvailability.isNightAvailable
-                            ? `Open (${getSessionHoursLabel("NIGHT", sessionSettings)})`
-                            : `${searchDateAvailability.nightEvt?.customerName || "Reserved"}`}
-                        </p>
-                      </div>
-                      {searchDateAvailability.isNightAvailable && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            selectDateAndJump(searchDateAvailability.date);
-                            openBookingFor(searchDateAvailability.dateKey, "NIGHT");
-                          }}
-                          className="mt-2 text-center py-1 px-2 rounded-lg bg-[#1e382b] text-white text-[11px] font-semibold hover:bg-[#162a20] transition cursor-pointer"
-                        >
-                          Book Night
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Jump to Date Button */}
-                  <button
-                    type="button"
-                    onClick={() => selectDateAndJump(searchDateAvailability.date)}
-                    className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#faf7f2] hover:bg-[#ebe3d7] border border-[#d6cec3] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                  >
-                    <span>View on Calendar</span>
-                    <ArrowRight className="h-3.5 w-3.5 text-[#1e382b]" />
-                  </button>
-                </div>
-              ) : matchingEvents.length > 0 ? (
-                <div className="p-3 space-y-1.5 divide-y divide-[#e5ded4]">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-[#7a6f60] block px-1 pb-1">
-                    Matching Reservations
-                  </span>
-                  {matchingEvents.map((evt) => (
-                    <div
-                      key={evt.id}
-                      onClick={() => {
-                        const d = parseISO(evt.start);
-                        if (isValid(d)) selectDateAndJump(d);
-                      }}
-                      className="pt-2 pb-1.5 px-2 hover:bg-[#faf7f2] rounded-xl cursor-pointer transition flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-[#1f2421]">{evt.customerName || evt.title}</p>
-                        <p className="text-[11px] text-[#7a6f60]">
-                          {evt.start} • {evt.session === "NIGHT" ? "🌙 Night" : "☀️ Day"}
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-semibold bg-[#eaf5ef] text-[#1b5e20] px-2 py-0.5 rounded-full border border-[#cce5d6]">
-                        {evt.status}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-4 text-center text-xs text-[#7a6f60]">
-                  <p className="font-semibold text-[#1f2421]">No date or booking found</p>
-                  <p className="text-[11px] mt-1 text-[#7a6f60]">
-                    Try typing e.g. <span className="font-mono font-bold text-[#1e382b]">"15 Jan"</span>,{" "}
-                    <span className="font-mono font-bold text-[#1e382b]">"2027-01-13"</span>, or a customer name.
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              const now = new Date();
+              setCurrentDate(now);
+              setSelectedDateKey(format(now, "yyyy-MM-dd"));
+            }}
+            className="rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] px-2.5 py-1 text-xs font-semibold text-[#1e382b] transition cursor-pointer shadow-2xs ml-1"
+            title="Jump to current date"
+          >
+            Today
+          </button>
         </div>
       </div>
 
@@ -933,11 +1053,53 @@ export default function AvailabilityCalendarPage() {
                         {dayNum}
                       </span>
                       {isCurrentMonth && bookedLabel && (
-                        <span className="text-[8px] sm:text-[9px] font-medium text-[#8c2d25] block leading-none truncate max-w-[42px] sm:max-w-none">
+                        <span className="text-[8px] sm:text-[9px] font-bold text-[#8c2d25] block leading-none truncate max-w-[42px] sm:max-w-none">
                           {bookedLabel}
                         </span>
                       )}
                     </div>
+
+                    {/* Booked Customer & Status Pills inside day cell */}
+                    {isCurrentMonth && (dayEvt || nightEvt) && (
+                      <div className="my-0.5 space-y-0.5 overflow-hidden">
+                        {dayEvt && dayEvt.status !== "AVAILABLE" && (
+                          <div
+                            className={`text-[8px] sm:text-[9px] px-1 py-0.5 rounded truncate font-medium flex items-center gap-1 ${
+                              dayEvt.status === "CONFIRMED"
+                                ? "bg-[#faebe8] text-[#8c2d25] font-semibold"
+                                : dayEvt.status === "HOLD"
+                                ? "bg-amber-100 text-amber-900 font-semibold"
+                                : "bg-slate-200 text-slate-800"
+                            }`}
+                            title={`Day Session: ${dayEvt.customerName || "Customer"} (${dayEvt.status})`}
+                          >
+                            <span className="shrink-0">{dayEvt.status === "CONFIRMED" ? "●" : dayEvt.status === "HOLD" ? "▲" : "■"}</span>
+                            <span className="truncate">{dayEvt.customerName || "Customer"}</span>
+                            <span className="text-[7px] sm:text-[8px] opacity-80 font-bold uppercase shrink-0">
+                              (${dayEvt.status === "CONFIRMED" ? "CONF" : dayEvt.status === "HOLD" ? "HOLD" : "BLK"})
+                            </span>
+                          </div>
+                        )}
+                        {nightEvt && nightEvt.status !== "AVAILABLE" && (
+                          <div
+                            className={`text-[8px] sm:text-[9px] px-1 py-0.5 rounded truncate font-medium flex items-center gap-1 ${
+                              nightEvt.status === "CONFIRMED"
+                                ? "bg-[#faebe8] text-[#8c2d25] font-semibold"
+                                : nightEvt.status === "HOLD"
+                                ? "bg-amber-100 text-amber-900 font-semibold"
+                                : "bg-slate-200 text-slate-800"
+                            }`}
+                            title={`Night Session: ${nightEvt.customerName || "Customer"} (${nightEvt.status})`}
+                          >
+                            <span className="shrink-0">{nightEvt.status === "CONFIRMED" ? "●" : nightEvt.status === "HOLD" ? "▲" : "■"}</span>
+                            <span className="truncate">{nightEvt.customerName || "Customer"}</span>
+                            <span className="text-[7px] sm:text-[8px] opacity-80 font-bold uppercase shrink-0">
+                              (${nightEvt.status === "CONFIRMED" ? "CONF" : nightEvt.status === "HOLD" ? "HOLD" : "BLK"})
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {/* Bottom Row: Left dot (Day) & Right dot (Night) */}
                     {isCurrentMonth ? (
@@ -1039,7 +1201,12 @@ export default function AvailabilityCalendarPage() {
                 availabilityData.events.map((evt) => (
                   <div
                     key={evt.id}
-                    onClick={() => setSelectedDateKey(evt.start)}
+                    onClick={() => {
+                      setSelectedDateKey(evt.start);
+                      if (evt.status !== "BLOCKED") {
+                        setViewBookingEvent(evt);
+                      }
+                    }}
                     className="pt-1.5 pb-1.5 flex items-center justify-between hover:bg-[#f3ede3] px-2 rounded-lg cursor-pointer transition text-xs"
                   >
                     <div>
@@ -1114,12 +1281,34 @@ export default function AvailabilityCalendarPage() {
               {/* Sessions List */}
               <div className="space-y-2 py-2 sm:py-2.5">
                 {/* Day Session */}
-                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/60 border border-[#e5ded4]/60">
-                  <div>
+                <div
+                  onClick={() => {
+                    if (selDayEvt && selDayEvt.status !== "BLOCKED") {
+                      setViewBookingEvent(selDayEvt);
+                    } else if (!selDayEvt) {
+                      openBookingFor(selectedDateKey || format(currentDate, "yyyy-MM-dd"), "DAY");
+                    }
+                  }}
+                  title={
+                    selDayEvt && selDayEvt.status !== "BLOCKED"
+                      ? "Click to view customer & booking details"
+                      : !selDayEvt
+                      ? "Click to book day session"
+                      : undefined
+                  }
+                  className={`flex items-center justify-between gap-2 p-2 rounded-xl border transition ${
+                    selDayEvt && selDayEvt.status !== "BLOCKED"
+                      ? "bg-white border-[#e5ded4] hover:border-[#1e382b] hover:shadow-xs cursor-pointer group"
+                      : !selDayEvt
+                      ? "bg-white/70 border-[#e5ded4]/70 hover:border-[#1e382b]/50 hover:bg-white cursor-pointer"
+                      : "bg-white/60 border-[#e5ded4]/60"
+                  }`}
+                >
+                  <div className="flex-1 min-w-0">
                     <h4 className="font-bold text-xs text-[#1f2421]">
                       Day session <span className="font-normal text-[10px] text-[#7a7368]">({getSessionHoursLabel("DAY", sessionSettings)})</span>
                     </h4>
-                    <p className="text-[10px] text-[#7a7368] mt-0.5">
+                    <p className="text-[10px] text-[#7a7368] mt-0.5 truncate">
                       {!selDayEvt
                         ? "Open for booking"
                         : selDayEvt.status === "CONFIRMED"
@@ -1129,34 +1318,75 @@ export default function AvailabilityCalendarPage() {
                         : "Blocked session"}
                     </p>
                   </div>
-                  <div>
+                  <div className="shrink-0">
                     {!selDayEvt ? (
                       <span className="inline-block rounded-full border border-[#7a7368]/60 px-2.5 py-0.5 text-[10px] font-medium text-[#1f2421] bg-white">
                         Available
                       </span>
                     ) : selDayEvt.status === "CONFIRMED" ? (
-                      <span className="inline-block rounded-full bg-[#faebe8] border border-[#a83226]/40 text-[#a83226] px-2.5 py-0.5 text-[10px] font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#faebe8] border border-[#a83226]/40 text-[#a83226] px-2.5 py-0.5 text-[10px] font-semibold group-hover:bg-[#f8ded9] transition">
+                        <Eye className="h-3 w-3" />
                         Booked
                       </span>
                     ) : selDayEvt.status === "HOLD" ? (
-                      <span className="inline-block rounded-full bg-amber-50 border border-amber-300 text-amber-700 px-2.5 py-0.5 text-[10px] font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 text-amber-700 px-2.5 py-0.5 text-[10px] font-semibold group-hover:bg-amber-100 transition">
+                        <Eye className="h-3 w-3" />
                         Hold
                       </span>
                     ) : (
-                      <span className="inline-block rounded-full bg-slate-200 text-slate-800 px-2.5 py-0.5 text-[10px] font-semibold">
-                        Blocked
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-block rounded-full bg-slate-200 text-slate-800 px-2.5 py-0.5 text-[10px] font-semibold">
+                          Blocked
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (confirm("Are you sure you want to reopen and unblock this Day session?")) {
+                              unblockMutation.mutate(selDayEvt.id);
+                            }
+                          }}
+                          disabled={unblockMutation.isPending}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer shadow-2xs active:scale-95"
+                          title="Reopen Day Session"
+                        >
+                          <Unlock className="h-2.5 w-2.5" />
+                          <span>Reopen</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
 
                 {/* Night Session */}
-                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/60 border border-[#e5ded4]/60">
-                  <div>
+                <div
+                  onClick={() => {
+                    if (selNightEvt && selNightEvt.status !== "BLOCKED") {
+                      setViewBookingEvent(selNightEvt);
+                    } else if (!selNightEvt) {
+                      openBookingFor(selectedDateKey || format(currentDate, "yyyy-MM-dd"), "NIGHT");
+                    }
+                  }}
+                  title={
+                    selNightEvt && selNightEvt.status !== "BLOCKED"
+                      ? "Click to view customer & booking details"
+                      : !selNightEvt
+                      ? "Click to book night session"
+                      : undefined
+                  }
+                  className={`flex items-center justify-between gap-2 p-2 rounded-xl border transition ${
+                    selNightEvt && selNightEvt.status !== "BLOCKED"
+                      ? "bg-white border-[#e5ded4] hover:border-[#1e382b] hover:shadow-xs cursor-pointer group"
+                      : !selNightEvt
+                      ? "bg-white/70 border-[#e5ded4]/70 hover:border-[#1e382b]/50 hover:bg-white cursor-pointer"
+                      : "bg-white/60 border-[#e5ded4]/60"
+                  }`}
+                >
+                  <div className="flex-1 min-w-0">
                     <h4 className="font-bold text-xs text-[#1f2421]">
                       Night session <span className="font-normal text-[10px] text-[#7a7368]">({getSessionHoursLabel("NIGHT", sessionSettings)})</span>
                     </h4>
-                    <p className="text-[10px] text-[#7a7368] mt-0.5">
+                    <p className="text-[10px] text-[#7a7368] mt-0.5 truncate">
                       {!selNightEvt
                         ? "Open for booking"
                         : selNightEvt.status === "CONFIRMED"
@@ -1166,23 +1396,42 @@ export default function AvailabilityCalendarPage() {
                         : "Blocked session"}
                     </p>
                   </div>
-                  <div>
+                  <div className="shrink-0">
                     {!selNightEvt ? (
                       <span className="inline-block rounded-full border border-[#7a7368]/60 px-2.5 py-0.5 text-[10px] font-medium text-[#1f2421] bg-white">
                         Available
                       </span>
                     ) : selNightEvt.status === "CONFIRMED" ? (
-                      <span className="inline-block rounded-full bg-[#faebe8] border border-[#a83226]/40 text-[#a83226] px-2.5 py-0.5 text-[10px] font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#faebe8] border border-[#a83226]/40 text-[#a83226] px-2.5 py-0.5 text-[10px] font-semibold group-hover:bg-[#f8ded9] transition">
+                        <Eye className="h-3 w-3" />
                         Booked
                       </span>
                     ) : selNightEvt.status === "HOLD" ? (
-                      <span className="inline-block rounded-full bg-amber-50 border border-amber-300 text-amber-700 px-2.5 py-0.5 text-[10px] font-semibold">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-300 text-amber-700 px-2.5 py-0.5 text-[10px] font-semibold group-hover:bg-amber-100 transition">
+                        <Eye className="h-3 w-3" />
                         Hold
                       </span>
                     ) : (
-                      <span className="inline-block rounded-full bg-slate-200 text-slate-800 px-2.5 py-0.5 text-[10px] font-semibold">
-                        Blocked
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-block rounded-full bg-slate-200 text-slate-800 px-2.5 py-0.5 text-[10px] font-semibold">
+                          Blocked
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (confirm("Are you sure you want to reopen and unblock this Night session?")) {
+                              unblockMutation.mutate(selNightEvt.id);
+                            }
+                          }}
+                          disabled={unblockMutation.isPending}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer shadow-2xs active:scale-95"
+                          title="Reopen Night Session"
+                        >
+                          <Unlock className="h-2.5 w-2.5" />
+                          <span>Reopen</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1276,6 +1525,21 @@ export default function AvailabilityCalendarPage() {
         )}
 
         <form onSubmit={handleBookingSubmit} className="space-y-4">
+          {/* Single Hall Venue Display */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700">Wedding Hall Venue</label>
+            <div className="mt-1 relative">
+              <input
+                type="text"
+                readOnly
+                disabled
+                value={hallDisplayName}
+                className="w-full rounded-xl border border-slate-200 bg-[#ebe3d7]/30 pl-3.5 pr-10 py-2.5 text-sm font-bold text-[#1e382b] cursor-not-allowed select-none"
+              />
+              <Building2 className="absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1e382b]" />
+            </div>
+          </div>
+
           {/* Session Selector (Day / Night) */}
           <div>
             <label className="block text-xs font-bold text-slate-700">Booking Session</label>
@@ -1449,6 +1713,21 @@ export default function AvailabilityCalendarPage() {
         )}
 
         <form onSubmit={handleBlockSubmit} className="space-y-4">
+          {/* Single Hall Venue Display */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700">Wedding Hall Venue</label>
+            <div className="mt-1 relative">
+              <input
+                type="text"
+                readOnly
+                disabled
+                value={hallDisplayName}
+                className="w-full rounded-xl border border-slate-200 bg-[#ebe3d7]/30 pl-3.5 pr-10 py-2.5 text-sm font-bold text-[#1e382b] cursor-not-allowed select-none"
+              />
+              <Building2 className="absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1e382b]" />
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-700">Date to Block</label>
             <input
@@ -1501,6 +1780,308 @@ export default function AvailabilityCalendarPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Customer & Complete Booking Details Modal */}
+      <Modal
+        isOpen={!!viewBookingEvent}
+        onClose={() => setViewBookingEvent(null)}
+        maxWidth="max-w-xl"
+      >
+        {viewBookingEvent && (
+          <div className="printable-area font-sans">
+            {/* Official Printable Header (Visible only when printed) */}
+            <div className="hidden print:block border-b-2 border-[#1e382b] pb-4 mb-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h2 className="text-2xl font-serif font-bold text-[#1e382b] uppercase tracking-tight">
+                    {fullBookingData?.hall?.name || hallDisplayName}
+                  </h2>
+                  <p className="text-xs font-bold text-[#7a7368] uppercase tracking-wider mt-0.5">
+                    Official Banquet & Event Reservation Statement
+                  </p>
+                  <p className="text-[11px] text-[#7a7368] mt-0.5">
+                    Venue Location: {fullBookingData?.hall?.city || "Peshawar, Khyber Pakhtunkhwa"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="inline-block rounded-md bg-[#eaf5ef] border border-[#cce5d6] px-2.5 py-1 text-xs font-bold font-mono text-[#1e382b]">
+                    {fullBookingData?.bookingNumber || viewBookingEvent.bookingNumber || `BK-${viewBookingEvent.id.slice(0, 8)}`}
+                  </span>
+                  <p className="text-[11px] text-[#7a7368] font-mono mt-1">
+                    Date Issued: {format(new Date(), "dd MMM yyyy")}
+                  </p>
+                  <p className="text-[11px] font-bold text-[#1e382b] mt-0.5">
+                    Status: {viewBookingEvent.status === "CONFIRMED" ? "CONFIRMED" : viewBookingEvent.status === "HOLD" ? "ON HOLD" : "BLOCKED"}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Header (On-screen only) */}
+            <div className="flex items-start justify-between border-b border-[#e5ded4] pb-3 mb-4 print:hidden">
+              <div>
+                <span className="text-[10px] font-bold text-[#7a7368] uppercase tracking-wider block">
+                  Customer & Booking Details
+                </span>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <h3 className="font-serif text-xl sm:text-2xl text-[#1f2421]">
+                    {fullBookingData?.bookingNumber || viewBookingEvent.bookingNumber || `Reservation #${viewBookingEvent.id.slice(0, 8)}`}
+                  </h3>
+                  {viewBookingEvent.status === "CONFIRMED" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" /> Confirmed
+                    </span>
+                  ) : viewBookingEvent.status === "HOLD" ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[11px] font-semibold text-[#8a5d12]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" /> On Hold
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                      Blocked
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                onClick={() => setViewBookingEvent(null)}
+                className="text-slate-400 hover:text-slate-600 rounded-lg p-1 transition cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3.5">
+              {/* Customer Contact Card */}
+              <div className="rounded-xl border border-[#e5ded4] bg-white p-3.5 sm:p-4 shadow-2xs print:border-[#d6cec3]">
+                <div className="flex items-center gap-1.5 pb-2 mb-2.5 border-b border-[#f0ebe1] text-[11px] font-bold uppercase tracking-wider text-[#7a7368]">
+                  <User className="h-3.5 w-3.5 text-[#1e382b]" /> Customer Profile
+                </div>
+                <div className="space-y-2">
+                  <div>
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Full Name</span>
+                    <p className="font-bold text-sm sm:text-base text-[#1f2421]">
+                      {fullBookingData?.customerName || viewBookingEvent.customerName || "Customer"}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-2 pt-1 border-t border-[#f7f4ee]">
+                    <div>
+                      <span className="text-[10px] text-[#7a7368] font-medium block">Phone Number</span>
+                      {(fullBookingData?.customerPhone || viewBookingEvent.customerPhone) ? (
+                        <a
+                          href={`tel:${fullBookingData?.customerPhone || viewBookingEvent.customerPhone}`}
+                          className="text-xs font-semibold text-[#1e382b] hover:underline flex items-center gap-1 mt-0.5"
+                        >
+                          <Phone className="h-3 w-3 text-[#7a7368]" />
+                          {fullBookingData?.customerPhone || viewBookingEvent.customerPhone}
+                        </a>
+                      ) : (
+                        <span className="text-xs text-slate-400 italic">No phone recorded</span>
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#7a7368] font-medium block">Email Address</span>
+                      {fullBookingData?.customer?.email ? (
+                        <a
+                          href={`mailto:${fullBookingData.customer.email}`}
+                          className="text-xs font-medium text-[#1f2421] hover:underline flex items-center gap-1 mt-0.5 truncate"
+                        >
+                          <Mail className="h-3 w-3 text-[#7a7368] shrink-0" />
+                          <span className="truncate">{fullBookingData.customer.email}</span>
+                        </a>
+                      ) : (
+                        <span className="text-xs text-slate-400 italic">Not provided</span>
+                      )}
+                    </div>
+                  </div>
+                  {fullBookingData?.customer?.address && (
+                    <div className="pt-1 border-t border-[#f7f4ee]">
+                      <span className="text-[10px] text-[#7a7368] font-medium block">Address / Location</span>
+                      <p className="text-xs text-[#5c564d] flex items-center gap-1 mt-0.5">
+                        <MapPin className="h-3 w-3 text-[#7a7368] shrink-0" />
+                        {fullBookingData.customer.address}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Reservation & Session Card */}
+              <div className="rounded-xl border border-[#e5ded4] bg-white p-3.5 sm:p-4 shadow-2xs print:border-[#d6cec3]">
+                <div className="flex items-center gap-1.5 pb-2 mb-2.5 border-b border-[#f0ebe1] text-[11px] font-bold uppercase tracking-wider text-[#7a7368]">
+                  <Building2 className="h-3.5 w-3.5 text-[#1e382b]" /> Reservation & Schedule
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Wedding Hall Venue</span>
+                    <p className="font-semibold text-[#1f2421] mt-0.5 truncate">
+                      {fullBookingData?.hall?.name || hallDisplayName}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Event Date</span>
+                    <p className="font-semibold text-[#1f2421] mt-0.5">
+                      {viewBookingEvent.start ? format(parseISO(viewBookingEvent.start), "EEEE, dd MMMM yyyy") : "N/A"}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Session Booked</span>
+                    <p className="font-semibold text-[#1f2421] mt-0.5 flex items-center gap-1">
+                      {viewBookingEvent.session === "NIGHT" ? (
+                        <>
+                          <Moon className="h-3.5 w-3.5 text-indigo-700" />
+                          <span>Night ({getSessionHoursLabel("NIGHT", sessionSettings)})</span>
+                        </>
+                      ) : (
+                        <>
+                          <SunMedium className="h-3.5 w-3.5 text-amber-600" />
+                          <span>Day ({getSessionHoursLabel("DAY", sessionSettings)})</span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Event Type</span>
+                    <p className="font-semibold text-[#1f2421] mt-0.5 uppercase tracking-wide">
+                      {fullBookingData?.eventType || "Wedding / Barat"}
+                    </p>
+                  </div>
+                </div>
+
+                {viewBookingEvent.status === "HOLD" && (viewBookingEvent.holdExpiresAt || fullBookingData?.holdExpiresAt) && (
+                  <div className="mt-3 p-2 rounded-lg bg-[#fef8ed] border border-[#f4dfb6] text-xs text-[#8a5d12] flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-[#c28e36] shrink-0" />
+                    <span>
+                      Token hold expires on:{" "}
+                      <strong>
+                        {format(new Date(viewBookingEvent.holdExpiresAt || fullBookingData!.holdExpiresAt!), "dd MMM yyyy, hh:mm a")}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Financial Breakdown Card */}
+              <div className="rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-3.5 sm:p-4 shadow-2xs print:border-[#d6cec3]">
+                <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-[#e5ded4]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#7a7368]">
+                    Financial Statement
+                  </span>
+                  {(() => {
+                    const total = fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0;
+                    const advance = fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0;
+                    const remaining = fullBookingData?.remainingAmount ?? viewBookingEvent.remainingAmount ?? (total - advance);
+                    if (remaining <= 0 && total > 0) {
+                      return (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[10px] font-semibold text-[#1e382b]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" /> Fully Paid
+                        </span>
+                      );
+                    }
+                    if (advance > 0) {
+                      return (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[10px] font-semibold text-[#8a5d12]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" /> Partially Paid
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#fad0d0] bg-[#fdf2f2] px-2.5 py-0.5 text-[10px] font-semibold text-[#991b1b]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#dc2626]" /> Unpaid
+                      </span>
+                    );
+                  })()}
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Total Agreed</span>
+                    <p className="font-serif text-xs sm:text-sm font-bold text-[#1f2421] mt-0.5">
+                      PKR {(fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Advance Paid</span>
+                    <p className="font-serif text-xs sm:text-sm font-bold text-[#1e382b] mt-0.5">
+                      PKR {(fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0).toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
+                    <span className="text-[10px] text-[#7a7368] font-medium block">Remaining Due</span>
+                    <p className="font-serif text-xs sm:text-sm font-bold text-[#991b1b] mt-0.5">
+                      PKR {(
+                        fullBookingData?.remainingAmount ??
+                        viewBookingEvent.remainingAmount ??
+                        Math.max(
+                          0,
+                          (fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0) -
+                            (fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0)
+                        )
+                      ).toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Special Notes (if any) */}
+              {(fullBookingData?.notes || viewBookingEvent.notes) && (
+                <div className="rounded-xl border border-[#e5ded4] bg-white p-3 text-xs text-[#5c564d] print:border-[#d6cec3]">
+                  <span className="text-[10px] text-[#7a7368] font-bold uppercase tracking-wider block mb-1">
+                    Booking Notes
+                  </span>
+                  <p>{fullBookingData?.notes || viewBookingEvent.notes}</p>
+                </div>
+              )}
+
+              {/* Official Printable Footer with Signatures (Visible only when printed) */}
+              <div className="hidden print:block pt-8 mt-6 border-t border-[#d6cec3]">
+                <div className="grid grid-cols-2 gap-12 text-center text-xs">
+                  <div>
+                    <div className="border-b border-[#1f2421] pb-8 mb-2" />
+                    <p className="font-bold text-[#1f2421]">Authorized Hall Management</p>
+                    <p className="text-[10px] text-[#7a7368]">Official Signature & Stamp</p>
+                  </div>
+                  <div>
+                    <div className="border-b border-[#1f2421] pb-8 mb-2" />
+                    <p className="font-bold text-[#1f2421]">Customer Acceptance</p>
+                    <p className="text-[10px] text-[#7a7368]">Signed by: {fullBookingData?.customerName || viewBookingEvent.customerName || "Customer"}</p>
+                  </div>
+                </div>
+                <p className="text-[9px] text-[#7a7368] text-center mt-6">
+                  This document serves as an official computer-generated reservation confirmation issued by Chamkani Gathering Hall System.
+                </p>
+              </div>
+            </div>
+
+            {/* Modal Actions (On-screen only) */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 mt-4 border-t border-[#e5ded4] print:hidden">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="rounded-xl border border-[#e5ded4] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs font-bold text-[#1f2421] transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#7a7368]" /> Print Voucher
+              </button>
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/dashboard/bookings?search=${encodeURIComponent(
+                    fullBookingData?.bookingNumber || viewBookingEvent.bookingNumber || ""
+                  )}`}
+                  className="rounded-xl bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs font-bold text-white transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" /> View in Bookings
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setViewBookingEvent(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

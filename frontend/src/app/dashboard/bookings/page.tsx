@@ -27,14 +27,16 @@ import {
   Download,
   Receipt,
   RotateCcw,
+  Unlock,
+  Trash2,
+  Building2,
 } from "lucide-react";
 
 export default function OwnerBookingsPage() {
   const queryClient = useQueryClient();
-  const { sessionSettings } = useAuth();
+  const { sessionSettings, brandSettings } = useAuth();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
-  const [selectedHall, setSelectedHall] = useState("");
   const [page, setPage] = useState(1);
 
   // Modals state
@@ -112,12 +114,11 @@ export default function OwnerBookingsPage() {
 
   // Fetch Owner's Bookings
   const { data, isLoading } = useQuery({
-    queryKey: ["owner-bookings", search, statusFilter, selectedHall, page],
+    queryKey: ["owner-bookings", search, statusFilter, page],
     queryFn: async () => {
       const res = await bookingApi.getAll({
         search: search.trim() || undefined,
         status: statusFilter === "ALL" ? undefined : statusFilter,
-        hallId: selectedHall || undefined,
         page,
         limit: 15,
       });
@@ -125,7 +126,7 @@ export default function OwnerBookingsPage() {
     },
   });
 
-  // Fetch halls list for dropdown
+  // Fetch owner's single hall from backend
   const { data: hallsData } = useQuery({
     queryKey: ["owner-halls-dropdown"],
     queryFn: async () => {
@@ -135,21 +136,16 @@ export default function OwnerBookingsPage() {
     },
   });
 
-  // Filter to only active (APPROVED) halls for new reservations
-  const activeHalls = useMemo(() => {
-    return (hallsData || []).filter((h: any) => h.status === "APPROVED");
-  }, [hallsData]);
+  // Single hall identity
+  const singleHall = hallsData?.[0] || null;
+  const hallDisplayName = brandSettings.hallName || singleHall?.name || "Chamkani Hall";
 
-  // Keep selected hall in sync with active halls
+  // Keep single hall ID in sync with booking form
   useEffect(() => {
-    if (activeHalls.length > 0) {
-      if (!bookingForm.hallId || !activeHalls.some((h: any) => h.id === bookingForm.hallId)) {
-        setBookingForm((prev) => ({ ...prev, hallId: activeHalls[0].id }));
-      }
-    } else {
-      setBookingForm((prev) => ({ ...prev, hallId: "" }));
+    if (singleHall?.id) {
+      setBookingForm((prev) => ({ ...prev, hallId: singleHall.id }));
     }
-  }, [activeHalls, bookingForm.hallId]);
+  }, [singleHall]);
 
   // Invalidate all related financial & booking queries
   const invalidateAllBookingData = () => {
@@ -159,6 +155,8 @@ export default function OwnerBookingsPage() {
     queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
     queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
     queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-recycle-bin"] });
   };
 
   // Mutations
@@ -191,6 +189,49 @@ export default function OwnerBookingsPage() {
       setSelectedBooking(null);
     },
   });
+
+  const unblockMutation = useMutation({
+    mutationFn: (id: string) => bookingApi.unblockDate(id),
+    onSuccess: () => {
+      invalidateAllBookingData();
+      queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to reopen date.");
+    },
+  });
+
+  const handleUnblock = (b: Booking | any) => {
+    const targetId = (b as any).blockedDateId || b.id;
+    if (confirm(`Are you sure you want to reopen and unblock this date (${b.eventDate})? It will become open and available for reservations again.`)) {
+      unblockMutation.mutate(targetId);
+      if (selectedBooking?.id === b.id) {
+        setSelectedBooking(null);
+      }
+    }
+  };
+
+  const moveToRecycleBinMutation = useMutation({
+    mutationFn: (id: string) => bookingApi.moveToRecycleBin(id),
+    onSuccess: () => {
+      invalidateAllBookingData();
+      if (selectedBooking) setSelectedBooking(null);
+      alert("Booking moved to Recycle Bin. You can view or restore it anytime from Settings > Recycle Bin.");
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to delete booking.");
+    },
+  });
+
+  const handleDeleteBooking = (b: Booking) => {
+    if (
+      confirm(
+        `Are you sure you want to delete reservation #${b.bookingNumber} for ${b.customerName}?\n\nIt will be moved to the Recycle Bin and removed from the Availability Calendar and reports.`
+      )
+    ) {
+      moveToRecycleBinMutation.mutate(b.id);
+    }
+  };
 
   // Add Installment Payment Mutation
   const addInstallmentMutation = useMutation({
@@ -229,13 +270,11 @@ export default function OwnerBookingsPage() {
     e.preventDefault();
     setFormError(null);
 
-    if (!bookingForm.hallId) {
-      setFormError("Please select a hall venue.");
-      return;
-    }
+    const targetHallId = bookingForm.hallId || singleHall?.id || "";
 
     createMutation.mutate({
       ...bookingForm,
+      hallId: targetHallId,
       totalAmount: Number(bookingForm.totalAmount) || 0,
       advanceAmount: Number(bookingForm.advanceAmount) || 0,
     });
@@ -302,16 +341,27 @@ export default function OwnerBookingsPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            setFormError(null);
-            setCreateModalOpen(true);
-          }}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Create Booking</span>
-        </button>
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <Link
+            href="/dashboard/settings?tab=recycle-bin"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#1f2421] transition shadow-2xs cursor-pointer"
+            title="View deleted bookings in Recycle Bin"
+          >
+            <Trash2 className="h-4 w-4 text-[#7a6f60]" />
+            <span>Recycle Bin</span>
+          </Link>
+
+          <button
+            onClick={() => {
+              setFormError(null);
+              setCreateModalOpen(true);
+            }}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Create Booking</span>
+          </button>
+        </div>
       </div>
 
       {/* ============================================================== */}
@@ -333,23 +383,6 @@ export default function OwnerBookingsPage() {
               className="w-full rounded-lg border border-[#d6cec3] bg-white/70 py-2 pl-9 pr-3 text-xs text-[#1f2421] placeholder-[#7a7368] focus:border-[#1e382b] focus:ring-1 focus:ring-[#1e382b]/30 focus:outline-none transition"
             />
           </div>
-
-          {/* Hall Selector Dropdown */}
-          <select
-            value={selectedHall}
-            onChange={(e) => {
-              setSelectedHall(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-[#d6cec3] bg-white/70 px-3 py-2 text-xs font-medium text-[#1f2421] focus:border-[#1e382b] focus:outline-none cursor-pointer"
-          >
-            <option value="">All My Halls</option>
-            {hallsData?.map((h) => (
-              <option key={h.id} value={h.id}>
-                {h.name}
-              </option>
-            ))}
-          </select>
         </div>
 
         {/* Filter Tabs / Pills */}
@@ -376,7 +409,7 @@ export default function OwnerBookingsPage() {
       {/* ============================================================== */}
       {/* 3. BOOKINGS TABLE CARD                                         */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-visible shadow-2xs">
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs">
         {/* Mobile View (< md) */}
         <div className="md:hidden divide-y divide-[#e5ded4]">
           {isLoading ? (
@@ -400,7 +433,12 @@ export default function OwnerBookingsPage() {
                     </span>
                     <div className="flex items-center gap-2">
                       {/* Payment Status Pill */}
-                      {isFullyPaid ? (
+                      {b.status === "BLOCKED" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                          Blocked
+                        </span>
+                      ) : isFullyPaid ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[10px] font-semibold text-[#1e382b]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
                           Fully Paid
@@ -447,7 +485,7 @@ export default function OwnerBookingsPage() {
                     <div>
                       <h4 className="font-semibold text-xs text-[#1f2421]">{b.customerName}</h4>
                       <p className="text-[11px] text-[#7a6f60] font-mono">{b.customerPhone}</p>
-                      <p className="text-xs font-medium text-[#1f2421] mt-0.5">{b.hall?.name || "—"}</p>
+                      <p className="text-xs font-medium text-[#1f2421] mt-0.5">{b.hall?.name || hallDisplayName}</p>
                     </div>
                     <div className="text-right">
                       <p className="text-xs font-mono text-[#1f2421]">{b.eventDate}</p>
@@ -461,50 +499,72 @@ export default function OwnerBookingsPage() {
                     <div>
                       <span className="text-[10px] text-[#7a6f60] font-medium">Total</span>
                       <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
-                        PKR {tot.toLocaleString()}
+                        {b.status === "BLOCKED" ? "—" : `PKR ${tot.toLocaleString()}`}
                       </p>
                     </div>
                     <div>
                       <span className="text-[10px] text-[#7a6f60] font-medium">Advance</span>
                       <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
-                        PKR {adv.toLocaleString()}
+                        {b.status === "BLOCKED" ? "—" : `PKR ${adv.toLocaleString()}`}
                       </p>
                     </div>
                     <div>
                       <span className="text-[10px] text-[#7a6f60] font-medium">Remaining</span>
                       <p className="font-semibold text-[#c28e36] text-xs mt-0.5">
-                        PKR {rem.toLocaleString()}
+                        {b.status === "BLOCKED" ? "—" : `PKR ${rem.toLocaleString()}`}
                       </p>
                     </div>
                   </div>
 
                   {/* Actions Bar for Mobile */}
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#e5ded4]/60">
-                    <button
-                      onClick={() => handleOpenReceivePayment(b)}
-                      disabled={isFullyPaid}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] text-xs font-semibold text-[#1e382b] transition cursor-pointer disabled:opacity-40"
-                    >
-                      <CreditCard className="h-3.5 w-3.5" />
-                      <span>{isFullyPaid ? "Paid in Full" : "Receive Pay"}</span>
-                    </button>
+                  {b.status === "BLOCKED" ? (
+                    <div className="flex items-center justify-end pt-1.5 border-t border-[#e5ded4]/60">
+                      <button
+                        type="button"
+                        onClick={() => handleUnblock(b)}
+                        disabled={unblockMutation.isPending}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-[11px] font-semibold text-white transition cursor-pointer shadow-2xs active:scale-95 disabled:opacity-60"
+                      >
+                        <Unlock className="h-3 w-3" />
+                        <span>Reopen</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#e5ded4]/60">
+                      <button
+                        onClick={() => handleOpenReceivePayment(b)}
+                        disabled={isFullyPaid}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] text-xs font-semibold text-[#1e382b] transition cursor-pointer disabled:opacity-40"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        <span>{isFullyPaid ? "Paid in Full" : "Receive Pay"}</span>
+                      </button>
 
-                    <button
-                      onClick={() => setPaymentHistoryBooking(b)}
-                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                    >
-                      <Clock className="h-3.5 w-3.5 text-[#7a6f60]" />
-                      <span>History</span>
-                    </button>
+                      <button
+                        onClick={() => setPaymentHistoryBooking(b)}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
+                      >
+                        <Clock className="h-3.5 w-3.5 text-[#7a6f60]" />
+                        <span>History</span>
+                      </button>
 
-                    <button
-                      onClick={() => setSelectedBooking(b)}
-                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                    >
-                      <Eye className="h-3.5 w-3.5 text-[#7a6f60]" />
-                      <span>Details</span>
-                    </button>
-                  </div>
+                      <button
+                        onClick={() => setSelectedBooking(b)}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5 text-[#7a6f60]" />
+                        <span>Details</span>
+                      </button>
+
+                      <button
+                        onClick={() => handleDeleteBooking(b)}
+                        className="inline-flex items-center justify-center p-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition cursor-pointer"
+                        title="Delete to Recycle Bin"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -516,21 +576,21 @@ export default function OwnerBookingsPage() {
         </div>
 
         {/* Desktop Table View (Matches media_1795765706889_e359621c) */}
-        <div className="hidden md:block overflow-x-visible">
+        <div className={`hidden md:block w-full overflow-x-auto ${actionMenuBookingId && (data?.bookings?.length || 0) <= 3 ? "pb-36" : ""}`}>
           <table className="w-full text-left text-xs text-[#1f2421]">
-            <thead className="bg-[#faf7f2] text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4] select-none">
+            <thead className="bg-[#faf7f2] text-[10px] xl:text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4] select-none">
               <tr>
-                <th className="px-4 py-3.5 font-bold">Booking #</th>
-                <th className="px-4 py-3.5 font-bold">Hall</th>
-                <th className="px-4 py-3.5 font-bold">Customer</th>
-                <th className="px-4 py-3.5 font-bold">Session</th>
-                <th className="px-4 py-3.5 font-bold">Event Date</th>
-                <th className="px-4 py-3.5 font-bold">Status</th>
-                <th className="px-4 py-3.5 font-bold">Total (PKR)</th>
-                <th className="px-4 py-3.5 font-bold">Advance</th>
-                <th className="px-4 py-3.5 font-bold">Remaining</th>
-                <th className="px-4 py-3.5 font-bold text-center">Payment Status</th>
-                <th className="px-4 py-3.5 font-bold text-center">Actions</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Booking #</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Hall</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Customer</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Session</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Event Date</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Status</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Total (PKR)</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Advance</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Remaining</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold text-center">Payment Status</th>
+                <th className="px-2.5 xl:px-3.5 py-3 font-bold text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e5ded4]">
@@ -543,44 +603,45 @@ export default function OwnerBookingsPage() {
                   </td>
                 </tr>
               ) : data?.bookings && data.bookings.length > 0 ? (
-                data.bookings.map((b) => {
+                data.bookings.map((b, idx) => {
                   const isNight = b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]");
                   const tot = Number(b.totalAmount || 0);
                   const adv = Number(b.advanceAmount || 0);
                   const rem = Number(b.remainingAmount || 0);
                   const isFullyPaid = rem <= 0 && tot > 0;
                   const isPartiallyPaid = adv > 0 && rem > 0;
+                  const openUpward = idx > 1 && idx >= data.bookings.length - 2;
 
                   return (
                     <tr key={b.id} className="hover:bg-[#ebe3d7]/20 transition relative">
                       {/* Booking # */}
-                      <td className="px-4 py-4 font-mono font-bold text-[#1f2421] whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-mono font-bold text-[#1f2421] whitespace-nowrap">
                         {b.bookingNumber}
                       </td>
 
                       {/* Hall */}
-                      <td className="px-4 py-4 font-semibold text-[#1f2421] leading-tight max-w-[120px]">
-                        {b.hall?.name || "—"}
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#1f2421] leading-tight max-w-[110px] truncate">
+                        {b.hall?.name || hallDisplayName}
                       </td>
 
                       {/* Customer */}
-                      <td className="px-4 py-4">
+                      <td className="px-2.5 xl:px-3.5 py-3.5">
                         <div className="font-semibold text-[#1f2421]">{b.customerName}</div>
                         <div className="text-[11px] text-[#7a6f60] font-mono">{b.customerPhone}</div>
                       </td>
 
                       {/* Session */}
-                      <td className="px-4 py-4 font-medium text-[#1f2421] whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-medium text-[#1f2421] whitespace-nowrap">
                         {isNight ? "☾ Night" : "☼ Day"}
                       </td>
 
                       {/* Event Date */}
-                      <td className="px-4 py-4 font-mono text-[#1f2421] whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-mono text-[#1f2421] whitespace-nowrap">
                         {b.eventDate}
                       </td>
 
                       {/* Status */}
-                      <td className="px-4 py-4 whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3.5 py-3.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                           {b.status === "CONFIRMED" ? (
                             <>
@@ -607,23 +668,28 @@ export default function OwnerBookingsPage() {
                       </td>
 
                       {/* Total */}
-                      <td className="px-4 py-4 font-semibold text-[#1f2421] whitespace-nowrap">
-                        PKR {tot.toLocaleString()}
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#1f2421] whitespace-nowrap">
+                        {b.status === "BLOCKED" ? "—" : `PKR ${tot.toLocaleString()}`}
                       </td>
 
                       {/* Advance */}
-                      <td className="px-4 py-4 font-semibold text-[#1f2421] whitespace-nowrap">
-                        PKR {adv.toLocaleString()}
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#1f2421] whitespace-nowrap">
+                        {b.status === "BLOCKED" ? "—" : `PKR ${adv.toLocaleString()}`}
                       </td>
 
                       {/* Remaining */}
-                      <td className="px-4 py-4 font-semibold text-[#c28e36] whitespace-nowrap">
-                        PKR {rem.toLocaleString()}
+                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#c28e36] whitespace-nowrap">
+                        {b.status === "BLOCKED" ? "—" : `PKR ${rem.toLocaleString()}`}
                       </td>
 
                       {/* Payment Status Column (Clean, luxury bespoke aesthetic) */}
-                      <td className="px-4 py-4 text-center whitespace-nowrap">
-                        {isFullyPaid ? (
+                      <td className="px-2.5 xl:px-3.5 py-3.5 text-center whitespace-nowrap">
+                        {b.status === "BLOCKED" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                            <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                            Blocked
+                          </span>
+                        ) : isFullyPaid ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
                             <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
                             Fully Paid
@@ -642,80 +708,108 @@ export default function OwnerBookingsPage() {
                       </td>
 
                       {/* 3-Dot Actions Column (Exact match to screenshot) */}
-                      <td className="px-4 py-4 text-center whitespace-nowrap relative">
-                        <div className="relative inline-block text-left">
+                      <td className="px-2.5 xl:px-3.5 py-3.5 text-center whitespace-nowrap relative">
+                        {b.status === "BLOCKED" ? (
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActionMenuBookingId(actionMenuBookingId === b.id ? null : b.id);
-                            }}
-                            className="inline-flex items-center justify-center rounded-lg bg-[#1e382b] hover:bg-[#162a20] text-white px-2.5 py-1 text-xs font-bold tracking-widest transition cursor-pointer active:scale-95"
-                            title="Actions menu"
+                            onClick={() => handleUnblock(b)}
+                            disabled={unblockMutation.isPending}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1 text-[11px] font-semibold shadow-2xs transition cursor-pointer active:scale-95 disabled:opacity-60"
+                            title="Unblock and reopen this date for reservations"
                           >
-                            •••
+                            <Unlock className="h-3 w-3" />
+                            <span>Reopen</span>
                           </button>
-
-                          {/* Dropdown Menu (Matches media_1795765706889_e359621c item 2) */}
-                          {actionMenuBookingId === b.id && (
-                            <div
-                              onClick={(e) => e.stopPropagation()}
-                              className="absolute right-0 top-full mt-1.5 w-48 rounded-xl border border-[#e5ded4] bg-white p-1.5 shadow-xl z-50 text-left animate-in fade-in zoom-in-95 duration-100"
+                        ) : (
+                          <div className="relative inline-block text-left">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActionMenuBookingId(actionMenuBookingId === b.id ? null : b.id);
+                              }}
+                              className="inline-flex items-center justify-center rounded-lg bg-[#1e382b] hover:bg-[#162a20] text-white px-2.5 py-1 text-xs font-bold tracking-widest transition cursor-pointer active:scale-95"
+                              title="Actions menu"
                             >
-                              {/* 1. View Details */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedBooking(b);
-                                  setActionMenuBookingId(null);
-                                }}
-                                className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-[#7a6f60]" />
-                                <span>View Details</span>
-                              </button>
+                              •••
+                            </button>
 
-                              {/* 2. Receive Payment (Highlighted in soft green) */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleOpenReceivePayment(b);
-                                  setActionMenuBookingId(null);
-                                }}
-                                className="w-full flex items-center gap-2.5 rounded-lg bg-[#eaf5ef] px-3 py-2 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer my-0.5"
+                            {/* Dropdown Menu (Matches media_1795765706889_e359621c item 2) */}
+                            {actionMenuBookingId === b.id && (
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className={`absolute right-0 w-48 rounded-xl border border-[#e5ded4] bg-white p-1.5 shadow-xl z-50 text-left animate-in fade-in zoom-in-95 duration-100 ${
+                                  openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
+                                }`}
                               >
-                                <CreditCard className="h-3.5 w-3.5 text-[#1e382b]" />
-                                <span>Receive Payment</span>
-                              </button>
+                                {/* 1. View Details */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedBooking(b);
+                                    setActionMenuBookingId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-[#7a6f60]" />
+                                  <span>View Details</span>
+                                </button>
 
-                              {/* 3. Payment History */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPaymentHistoryBooking(b);
-                                  setActionMenuBookingId(null);
-                                }}
-                                className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
-                              >
-                                <Clock className="h-3.5 w-3.5 text-[#7a6f60]" />
-                                <span>Payment History</span>
-                              </button>
+                                {/* 2. Receive Payment (Highlighted in soft green) */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleOpenReceivePayment(b);
+                                    setActionMenuBookingId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 rounded-lg bg-[#eaf5ef] px-3 py-2 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer my-0.5"
+                                >
+                                  <CreditCard className="h-3.5 w-3.5 text-[#1e382b]" />
+                                  <span>Receive Payment</span>
+                                </button>
 
-                              {/* 4. Download Receipt */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReceiptPayment({ booking: b });
-                                  setActionMenuBookingId(null);
-                                }}
-                                className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
-                              >
-                                <Download className="h-3.5 w-3.5 text-[#7a6f60]" />
-                                <span>Download Receipt</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                                {/* 3. Payment History */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPaymentHistoryBooking(b);
+                                    setActionMenuBookingId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                                >
+                                  <Clock className="h-3.5 w-3.5 text-[#7a6f60]" />
+                                  <span>Payment History</span>
+                                </button>
+
+                                {/* 4. Download Receipt */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReceiptPayment({ booking: b });
+                                    setActionMenuBookingId(null);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                                >
+                                  <Download className="h-3.5 w-3.5 text-[#7a6f60]" />
+                                  <span>Download Receipt</span>
+                                </button>
+
+                                {/* 5. Delete Booking (Move to Recycle Bin) */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActionMenuBookingId(null);
+                                    handleDeleteBooking(b);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer border-t border-[#f0eae1] mt-1 pt-1.5"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                                  <span>Delete Booking</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1016,7 +1110,7 @@ export default function OwnerBookingsPage() {
                   Payment Summary & Installment History
                 </h3>
                 <p className="text-xs text-[#7a6f60] mt-0.5">
-                  {paymentHistoryBooking.customerName} • {paymentHistoryBooking.hall?.name}
+                  {paymentHistoryBooking.customerName} • {paymentHistoryBooking.hall?.name || hallDisplayName}
                 </p>
               </div>
               <button
@@ -1262,12 +1356,12 @@ export default function OwnerBookingsPage() {
             </div>
 
             {/* Printable Voucher Slip (A4 / Thermal voucher ready) */}
-            <div className="rounded-2xl border border-[#d6cec3] bg-white p-6 space-y-5 text-xs text-[#1f2421] shadow-2xs">
+            <div className="printable-area rounded-2xl border border-[#d6cec3] bg-white p-6 space-y-5 text-xs text-[#1f2421] shadow-2xs">
               {/* Slip Header */}
               <div className="flex items-start justify-between border-b border-[#e5ded4] pb-4">
                 <div>
                   <h2 className="font-serif text-2xl font-bold text-[#1e382b] tracking-tight">
-                    {receiptPayment.booking.hall?.name || "Wedding & Banquet Hall"}
+                    {receiptPayment.booking.hall?.name || hallDisplayName}
                   </h2>
                   <p className="text-xs text-[#7a6f60] mt-0.5">
                     {receiptPayment.booking.hall?.city || "Authorized Event Venue"}
@@ -1401,13 +1495,51 @@ export default function OwnerBookingsPage() {
         maxWidth="max-w-2xl"
       >
         {selectedBooking && (
-          <div className="font-sans">
-            <div className="flex items-center justify-between border-b border-[#e5ded4] pb-3 mb-4">
+          <div className="printable-area font-sans">
+            {/* Official Printable Header (Visible only when printed) */}
+            <div className="hidden print:block border-b-2 border-[#1e382b] pb-4 mb-4">
+              <div className="flex items-start justify-between">
+                <div>
+                  <h2 className="text-2xl font-serif font-bold text-[#1e382b] uppercase tracking-tight">
+                    {selectedBooking.hall?.name || hallDisplayName}
+                  </h2>
+                  <p className="text-xs font-bold text-[#7a6f60] uppercase tracking-wider mt-0.5">
+                    Official Booking Statement & Customer Invoice
+                  </p>
+                  <p className="text-[11px] text-[#7a6f60] mt-0.5">
+                    Venue Location: {selectedBooking.hall?.city || "Authorized Event Venue"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="inline-block rounded-md bg-[#eaf5ef] border border-[#cce5d6] px-2.5 py-1 text-xs font-bold font-mono text-[#1e382b]">
+                    BK-{selectedBooking.bookingNumber}
+                  </span>
+                  <p className="text-[11px] text-[#7a6f60] font-mono mt-1">
+                    Date: {new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+                  </p>
+                  <p className="text-[11px] font-bold text-[#1e382b] mt-0.5">
+                    Status: {selectedBooking.status}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Top Bar (On-screen only) */}
+            <div className="flex items-center justify-between border-b border-[#e5ded4] pb-3 mb-4 print:hidden">
               <div>
                 <span className="text-xs font-mono font-bold text-[#1e382b]">Booking #{selectedBooking.bookingNumber}</span>
                 <h3 className="font-serif text-xl text-[#1f2421] font-normal">Booking Statement & Customer Invoice</h3>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteBooking(selectedBooking)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 px-2.5 py-1.5 transition cursor-pointer"
+                  title="Move to Recycle Bin"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Delete</span>
+                </button>
                 <button
                   onClick={handlePrint}
                   className="rounded-lg p-2 text-[#7a6f60] hover:bg-[#ebe3d7] transition cursor-pointer"
@@ -1425,10 +1557,30 @@ export default function OwnerBookingsPage() {
             </div>
 
             <div className="space-y-4">
+              {selectedBooking.status === "BLOCKED" && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="font-bold text-xs text-amber-900">Date Currently Blocked</h4>
+                    <p className="text-[11px] text-amber-700 mt-0.5">
+                      This date is reserved/blocked by hall management. You can reopen it to allow customer bookings immediately.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleUnblock(selectedBooking)}
+                    disabled={unblockMutation.isPending}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 text-[11px] font-semibold w-full sm:w-auto shrink-0 cursor-pointer shadow-xs transition active:scale-95 disabled:opacity-60"
+                  >
+                    <Unlock className="h-3 w-3" />
+                    <span>Reopen</span>
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3.5 rounded-xl bg-white border border-[#e5ded4] p-4 text-xs">
                 <div>
                   <span className="text-[#7a6f60] font-medium">Hall Venue</span>
-                  <p className="font-bold text-sm text-[#1f2421] mt-0.5">{selectedBooking.hall?.name || "—"}</p>
+                  <p className="font-bold text-sm text-[#1f2421] mt-0.5">{selectedBooking.hall?.name || hallDisplayName}</p>
                 </div>
                 <div>
                   <span className="text-[#7a6f60] font-medium">Event Date</span>
@@ -1476,7 +1628,7 @@ export default function OwnerBookingsPage() {
                       setSelectedBooking(null);
                       handleOpenReceivePayment(b);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] px-3 py-1 text-xs font-semibold text-[#1e382b] transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] px-3 py-1 text-xs font-semibold text-[#1e382b] transition cursor-pointer print:hidden"
                   >
                     <CreditCard className="h-3.5 w-3.5" />
                     <span>Receive Payment</span>
@@ -1509,9 +1661,29 @@ export default function OwnerBookingsPage() {
                   <span className="font-bold text-[#1f2421]">Special Notes:</span> {selectedBooking.notes}
                 </div>
               )}
+
+              {/* Official Printable Signatures (Visible only when printed) */}
+              <div className="hidden print:block pt-8 mt-6 border-t border-[#d6cec3]">
+                <div className="grid grid-cols-2 gap-12 text-center text-xs">
+                  <div>
+                    <div className="border-b border-[#1f2421] pb-8 mb-2" />
+                    <p className="font-bold text-[#1f2421]">Authorized Hall Management</p>
+                    <p className="text-[10px] text-[#7a6f60]">Official Signature & Stamp</p>
+                  </div>
+                  <div>
+                    <div className="border-b border-[#1f2421] pb-8 mb-2" />
+                    <p className="font-bold text-[#1f2421]">Customer Acceptance</p>
+                    <p className="text-[10px] text-[#7a6f60]">Signed by: {selectedBooking.customerName}</p>
+                  </div>
+                </div>
+                <p className="text-[9px] text-[#7a6f60] text-center mt-6">
+                  This document serves as an official computer-generated statement issued by Chamkani Gathering Hall System.
+                </p>
+              </div>
             </div>
 
-            <div className="mt-6 flex items-center justify-between border-t border-[#e5ded4] pt-4">
+            {/* Modal Actions (On-screen only) */}
+            <div className="mt-6 flex items-center justify-between border-t border-[#e5ded4] pt-4 print:hidden">
               <div className="flex gap-2">
                 {selectedBooking.status === "HOLD" && (
                   <button
@@ -1595,26 +1767,22 @@ export default function OwnerBookingsPage() {
           )}
 
           <form onSubmit={handleCreateSubmit} className="space-y-4">
+            {/* Single Hall Venue Display */}
             <div>
-              <label className="block text-xs font-bold text-[#1f2421]">Select Hall</label>
-              <select
-                required
-                value={bookingForm.hallId}
-                onChange={(e) => setBookingForm({ ...bookingForm, hallId: e.target.value })}
-                className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
-              >
-                <option value="">-- Select Hall --</option>
-                {activeHalls?.map((hall: any) => (
-                  <option key={hall.id} value={hall.id}>
-                    {hall.name} ({hall.city})
-                  </option>
-                ))}
-              </select>
-              {activeHalls.length === 0 && (
-                <p className="mt-1.5 text-xs text-amber-600 font-medium">
-                  No active halls found. Please enable a hall from My Halls before booking.
-                </p>
-              )}
+              <label className="block text-xs font-bold text-[#1f2421]">Venue / Hall</label>
+              <div className="mt-1 relative">
+                <input
+                  type="text"
+                  readOnly
+                  disabled
+                  value={hallDisplayName}
+                  className="w-full rounded-lg border border-[#d6cec3] bg-[#ebe3d7]/40 pl-3.5 pr-10 py-2 text-xs font-bold text-[#1e382b] cursor-not-allowed select-none"
+                />
+                <Building2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#1e382b]" />
+              </div>
+              <p className="mt-1 text-[11px] text-[#7a6f60]">
+                Automatically linked to your venue from Settings &rsaquo; Hall Profile.
+              </p>
             </div>
 
             {/* Session Selector (Day / Night) */}

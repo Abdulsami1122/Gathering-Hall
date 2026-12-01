@@ -24,6 +24,28 @@ router.post("/", validate(createBookingSchema), (req, res, next) =>
 );
 
 router.get("/", (req, res, next) => bookingController.getAll(req, res, next));
+
+// Recycle Bin routes (must precede /:id)
+router.get("/recycle-bin", (req, res, next) =>
+  bookingController.getRecycleBin(req, res, next)
+);
+
+router.delete("/recycle-bin/empty", (req, res, next) =>
+  bookingController.emptyRecycleBin(req, res, next)
+);
+
+router.post("/:id/restore", (req, res, next) =>
+  bookingController.restoreFromRecycleBin(req, res, next)
+);
+
+router.delete("/:id/permanent", (req, res, next) =>
+  bookingController.permanentlyDelete(req, res, next)
+);
+
+router.delete("/:id", (req, res, next) =>
+  bookingController.moveToRecycleBin(req, res, next)
+);
+
 router.get("/:id", (req, res, next) => bookingController.getById(req, res, next));
 
 router.patch("/:id/confirm", validate(confirmBookingSchema), (req, res, next) =>

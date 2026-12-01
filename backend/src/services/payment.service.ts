@@ -115,7 +115,9 @@ export class PaymentService {
 
     const where: any = {};
     if (user.role === Role.HALL_OWNER) {
-      where.booking = { hall: { ownerId: user.userId } };
+      where.booking = { hall: { ownerId: user.userId }, isDeleted: false };
+    } else {
+      where.booking = { isDeleted: false };
     }
     if (params.bookingId) {
       where.bookingId = params.bookingId;

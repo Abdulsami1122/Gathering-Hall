@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customerApi, Customer, CustomerLedger } from "@/services/api/customer.api";
 import { useAuth } from "@/context/auth-context";
 import { format, parseISO } from "date-fns";
@@ -16,17 +16,20 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  RefreshCw,
+  Trash2,
 } from "lucide-react";
 
 export default function OwnerCustomersPage() {
   const { user, brandSettings } = useAuth();
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [printModalCustomerId, setPrintModalCustomerId] = useState<string | null>(null);
 
   // Fetch customers list with aggregated ledger info
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["owner-customers", search, page],
     queryFn: async () => {
       const res = await customerApi.getAll({
@@ -40,6 +43,48 @@ export default function OwnerCustomersPage() {
       };
     },
   });
+
+  const invalidateAllCustomerRelated = () => {
+    queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
+    queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+    queryClient.invalidateQueries({ queryKey: ["hall-availability"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+    queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
+  };
+
+  const refreshMutation = useMutation({
+    mutationFn: async () => {
+      await customerApi.cleanupInactive().catch(() => {});
+      await refetch();
+    },
+    onSuccess: () => {
+      invalidateAllCustomerRelated();
+    },
+  });
+
+  const deleteCustomerMutation = useMutation({
+    mutationFn: (id: string) => customerApi.delete(id),
+    onSuccess: () => {
+      invalidateAllCustomerRelated();
+      setSelectedCustomerId(null);
+      setPrintModalCustomerId(null);
+    },
+    onError: (err: any) => {
+      alert(err?.response?.data?.message || err?.message || "Failed to delete customer.");
+    },
+  });
+
+  const handleDeleteCustomer = (c: Customer) => {
+    if (
+      confirm(
+        `Are you sure you want to delete customer "${c.name}" (${c.phone})?\n\nThis will permanently remove this customer and any linked records.`
+      )
+    ) {
+      deleteCustomerMutation.mutate(c.id);
+    }
+  };
 
   // Active ledger for details modal or print modal
   const activeDetailId = selectedCustomerId || printModalCustomerId;
@@ -89,16 +134,30 @@ export default function OwnerCustomersPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            if (data?.customers && data.customers.length > 0) {
-              setPrintModalCustomerId(data.customers[0].id);
-            }
-          }}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-4 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer"
-        >
-          <span>Print Report</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={() => refreshMutation.mutate()}
+            disabled={refreshMutation.isPending || isFetching}
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer disabled:opacity-60"
+            title="Refresh and sync customer list"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshMutation.isPending || isFetching ? "animate-spin" : ""}`} />
+            <span>{refreshMutation.isPending || isFetching ? "Refreshing..." : "Refresh"}</span>
+          </button>
+
+          <button
+            onClick={() => {
+              if (data?.customers && data.customers.length > 0) {
+                setPrintModalCustomerId(data.customers[0].id);
+              }
+            }}
+            disabled={!data?.customers || data.customers.length === 0}
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-4 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer disabled:opacity-50"
+          >
+            <span>Print Report</span>
+          </button>
+        </div>
       </div>
 
       {/* ============================================================== */}
@@ -240,6 +299,16 @@ export default function OwnerCustomersPage() {
                     >
                       Print
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCustomer(c)}
+                      disabled={deleteCustomerMutation.isPending}
+                      className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer"
+                      title="Delete customer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Delete</span>
+                    </button>
                   </div>
                 </div>
               );
@@ -329,7 +398,7 @@ export default function OwnerCustomersPage() {
 
                       {/* Actions */}
                       <td className="px-5 py-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-3">
+                        <div className="flex items-center justify-end gap-2.5">
                           <button
                             onClick={() => setSelectedCustomerId(c.id)}
                             className="rounded-md border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] px-3 py-1 text-xs font-semibold text-[#1f2421] transition cursor-pointer"
@@ -341,6 +410,15 @@ export default function OwnerCustomersPage() {
                             className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
                           >
                             Print
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomer(c)}
+                            disabled={deleteCustomerMutation.isPending}
+                            className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 p-1.5 text-rose-700 transition cursor-pointer"
+                            title="Delete customer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </td>
@@ -563,7 +641,7 @@ export default function OwnerCustomersPage() {
 
                                 <td className="px-4 py-3">
                                   <div className="font-semibold text-[#1f2421]">
-                                    {b.hall?.name || brandSettings.hallName || "Main Hall"}
+                                    {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
                                   </div>
                                   <div className="text-[11px] text-[#7a6f60]">{b.eventType || "Event"}</div>
                                 </td>
@@ -678,7 +756,7 @@ export default function OwnerCustomersPage() {
                 /* The exact A4 sheet rendered on paper or PDF */
                 <div
                   id="printable-customer-ledger"
-                  className="w-full max-w-[210mm] bg-white text-[#1f2421] p-8 sm:p-10 rounded-xl border border-[#e5ded4]"
+                  className="printable-area w-full max-w-[210mm] bg-white text-[#1f2421] p-8 sm:p-10 rounded-xl border border-[#e5ded4]"
                 >
                   {/* Document Header with Official Branding */}
                   <div className="border-b-2 border-[#1e382b] pb-6 mb-6">
@@ -794,7 +872,7 @@ export default function OwnerCustomersPage() {
                               </span>
                             </td>
                             <td className="px-3 py-2.5 font-semibold text-[#1f2421]">
-                              {b.hall?.name || brandSettings.hallName || "Main Hall"}
+                              {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
                             </td>
                             <td className="px-3 py-2.5 text-[#7a6f60]">{b.eventType || "Event"}</td>
                             <td className="px-3 py-2.5 text-right font-bold text-[#1f2421]">
