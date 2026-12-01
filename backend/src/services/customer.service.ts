@@ -1,19 +1,28 @@
 import { prisma } from "../config/prisma.js";
-import { Role, Prisma } from "@prisma/client";
+import { Role, Prisma, PaymentStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
+import { computeAccountStatus, computeBookingFinancials } from "../utils/financials.js";
 
 export class CustomerService {
   async getAllCustomers(
-    params: { search?: string; page?: number; limit?: number },
+    params: { search?: string; startDate?: string; endDate?: string; page?: number; limit?: number },
     user: AuthPayload
   ) {
     const page = Math.max(params.page || 1, 1);
     const limit = Math.min(Math.max(params.limit || 20, 1), 100);
     const skip = (page - 1) * limit;
 
+    const bookingDateFilter: any = { isDeleted: false };
+    if (params.startDate || params.endDate) {
+      bookingDateFilter.eventDate = {
+        ...(params.startDate ? { gte: params.startDate } : {}),
+        ...(params.endDate ? { lte: params.endDate } : {}),
+      };
+    }
+
     const where: Prisma.CustomerWhereInput = {
       bookings: {
-        some: { isDeleted: false },
+        some: bookingDateFilter,
       },
     };
 
@@ -40,7 +49,7 @@ export class CustomerService {
         orderBy: { updatedAt: "desc" },
         include: {
           _count: {
-            select: { bookings: { where: { isDeleted: false } } },
+            select: { bookings: { where: bookingDateFilter } },
           },
         },
       }),
@@ -50,33 +59,43 @@ export class CustomerService {
     const customersWithLedger = await Promise.all(
       customers.map(async (c) => {
         const bookings = await prisma.booking.findMany({
-          where: { customerId: c.id, isDeleted: false },
+          where: { customerId: c.id, ...bookingDateFilter },
           select: {
             totalAmount: true,
             advanceAmount: true,
             waivedAmount: true,
             remainingAmount: true,
             status: true,
+            payments: {
+              where: { status: PaymentStatus.COMPLETED },
+              select: { amount: true, status: true },
+            },
           },
         });
 
         let totalGrossAmount = 0;
         let totalWaived = 0;
-        let totalBookingsAmount = 0;
+        let totalNetAgreedAmount = 0;
         let totalAdvancePaid = 0;
         let totalRemaining = 0;
 
         for (const b of bookings) {
           if (b.status === "CONFIRMED" || b.status === "HOLD") {
-            const gross = Number(b.totalAmount);
-            const waived = Number(b.waivedAmount || 0);
-            totalGrossAmount += gross;
-            totalWaived += waived;
-            totalBookingsAmount += Math.max(0, gross - waived);
-            totalAdvancePaid += Number(b.advanceAmount);
-            totalRemaining += Number(b.remainingAmount);
+            const fin = computeBookingFinancials(b);
+            totalGrossAmount += fin.totalBookingAmount;
+            totalWaived += fin.waivedAmount;
+            totalNetAgreedAmount += fin.netAgreedRevenue;
+            totalAdvancePaid += fin.totalPaid;
+            totalRemaining += fin.remainingBalance;
           }
         }
+
+        const accountStatus = computeAccountStatus({
+          totalBookingAmount: totalGrossAmount,
+          totalPaid: totalAdvancePaid,
+          totalWaived,
+          remainingBalance: totalRemaining,
+        });
 
         return {
           id: c.id,
@@ -87,9 +106,12 @@ export class CustomerService {
           totalBookingsCount: c._count.bookings,
           totalGrossAmount,
           totalWaived,
-          totalBookingsAmount,
+          totalBookingsAmount: totalGrossAmount,
+          totalNetAgreedAmount,
           totalAdvancePaid,
+          totalPaid: totalAdvancePaid,
           totalRemaining,
+          accountStatus,
           createdAt: c.createdAt,
         };
       })
@@ -106,16 +128,31 @@ export class CustomerService {
     };
   }
 
-  async getCustomerById(id: string, user: AuthPayload) {
+  async getCustomerById(id: string, user: AuthPayload, dateRange?: { startDate?: string; endDate?: string }) {
+    const bookingWhere: any = { isDeleted: false };
+    if (dateRange?.startDate || dateRange?.endDate) {
+      bookingWhere.eventDate = {
+        ...(dateRange.startDate ? { gte: dateRange.startDate } : {}),
+        ...(dateRange.endDate ? { lte: dateRange.endDate } : {}),
+      };
+    }
+
     const customer = await prisma.customer.findUnique({
       where: { id },
       include: {
         bookings: {
-          where: { isDeleted: false },
+          where: bookingWhere,
           orderBy: { eventDate: "desc" },
           include: {
-            hall: { select: { id: true, name: true, city: true } },
-            payments: { orderBy: { createdAt: "desc" } },
+            hall: {
+              select: {
+                id: true,
+                name: true,
+                city: true,
+                owner: { select: { name: true } },
+              },
+            },
+            payments: { orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }] },
           },
         },
       },
@@ -130,24 +167,64 @@ export class CustomerService {
       throw new Error("Access denied: You do not have permission to view this customer.");
     }
 
-    // Calculate customer ledger totals (keeping waived discounts separate from cash paid)
+    // Calculate customer ledger totals (Total Booking, Total Paid, Total Waived, Balance Due)
     let totalGrossBilled = 0;
     let totalWaived = 0;
-    let totalBilled = 0;
+    let totalNetAgreed = 0;
     let totalPaid = 0;
     let totalRemaining = 0;
+    const waivers: Array<{
+      id: string;
+      bookingId: string;
+      bookingNumber: string;
+      eventDate: string;
+      hallName: string;
+      ownerName: string;
+      amount: number;
+      reason: string;
+      waivedAt: Date;
+    }> = [];
 
-    for (const b of customer.bookings) {
+    const enrichedBookings = customer.bookings.map((b) => {
+      const fin = computeBookingFinancials(b);
       if (b.status === "CONFIRMED" || b.status === "HOLD") {
-        const gross = Number(b.totalAmount);
-        const waived = Number(b.waivedAmount || 0);
-        totalGrossBilled += gross;
-        totalWaived += waived;
-        totalBilled += Math.max(0, gross - waived);
-        totalPaid += Number(b.advanceAmount);
-        totalRemaining += Number(b.remainingAmount);
+        totalGrossBilled += fin.totalBookingAmount;
+        totalWaived += fin.waivedAmount;
+        totalNetAgreed += fin.netAgreedRevenue;
+        totalPaid += fin.totalPaid;
+        totalRemaining += fin.remainingBalance;
+
+        if (fin.waivedAmount > 0) {
+          waivers.push({
+            id: `waiver-${b.id}`,
+            bookingId: b.id,
+            bookingNumber: b.bookingNumber,
+            eventDate: b.eventDate,
+            hallName: b.hall?.name || "Hall",
+            ownerName: b.hall?.owner?.name || "Hall Owner",
+            amount: fin.waivedAmount,
+            reason: b.waiveReason || "Customer Discount",
+            waivedAt: b.waivedAt || b.updatedAt,
+          });
+        }
       }
-    }
+
+      return {
+        ...b,
+        totalBookingAmount: fin.totalBookingAmount,
+        totalPaid: fin.totalPaid,
+        waivedAmount: fin.waivedAmount,
+        remainingAmount: fin.remainingBalance,
+        paymentStatus: fin.paymentStatus,
+      };
+    });
+
+    const accountStatus = computeAccountStatus({
+      totalBookingAmount: totalGrossBilled,
+      totalPaid,
+      totalWaived,
+      remainingBalance: totalRemaining,
+    });
 
     return {
       customer: {
@@ -164,12 +241,15 @@ export class CustomerService {
       ledger: {
         totalGrossBilled,
         totalWaived,
-        totalBilled,
+        totalBilled: totalGrossBilled,
+        totalNetAgreed,
         totalPaid,
         totalRemaining,
-        bookingsCount: customer.bookings.length,
+        accountStatus,
+        bookingsCount: enrichedBookings.length,
       },
-      bookings: customer.bookings,
+      waivers,
+      bookings: enrichedBookings,
     };
   }
 

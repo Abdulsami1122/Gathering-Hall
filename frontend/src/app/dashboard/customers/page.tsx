@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customerApi, Customer, CustomerLedger } from "@/services/api/customer.api";
+import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
+import { computeAccountStatus, computeBookingFinancials } from "@/lib/financials";
 import { useAuth } from "@/context/auth-context";
 import { format, parseISO } from "date-fns";
 import {
@@ -18,22 +20,26 @@ import {
   Clock,
   RefreshCw,
   Trash2,
+  BadgePercent,
 } from "lucide-react";
 
 export default function OwnerCustomersPage() {
   const { user, brandSettings } = useAuth();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
   const [page, setPage] = useState(1);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [printModalCustomerId, setPrintModalCustomerId] = useState<string | null>(null);
 
   // Fetch customers list with aggregated ledger info
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["owner-customers", search, page],
+    queryKey: ["owner-customers", search, dateFilter.startDate || null, dateFilter.endDate || null, page],
     queryFn: async () => {
       const res = await customerApi.getAll({
         search: search.trim() || undefined,
+        startDate: dateFilter.startDate || undefined,
+        endDate: dateFilter.endDate || undefined,
         page,
         limit: 15,
       });
@@ -89,10 +95,13 @@ export default function OwnerCustomersPage() {
   // Active ledger for details modal or print modal
   const activeDetailId = selectedCustomerId || printModalCustomerId;
   const { data: ledgerData, isLoading: ledgerLoading } = useQuery({
-    queryKey: ["customer-ledger", activeDetailId],
+    queryKey: ["customer-ledger", activeDetailId, dateFilter.startDate || null, dateFilter.endDate || null],
     queryFn: async () => {
       if (!activeDetailId) return null;
-      const res = await customerApi.getLedger(activeDetailId);
+      const res = await customerApi.getLedger(activeDetailId, {
+        startDate: dateFilter.startDate || undefined,
+        endDate: dateFilter.endDate || undefined,
+      });
       return res as CustomerLedger;
     },
     enabled: !!activeDetailId,
@@ -101,9 +110,11 @@ export default function OwnerCustomersPage() {
   // Calculate top-level financial metrics from current customers list
   const totalCustomers = data?.pagination?.total || data?.customers?.length || 0;
   const totalBilledAgg =
-    data?.customers?.reduce((acc, c) => acc + (c.totalBookingsAmount || 0), 0) || 0;
+    data?.customers?.reduce((acc, c) => acc + (c.totalGrossAmount ?? c.totalBookingsAmount ?? 0), 0) || 0;
   const totalPaidAgg =
-    data?.customers?.reduce((acc, c) => acc + (c.totalAdvancePaid || 0), 0) || 0;
+    data?.customers?.reduce((acc, c) => acc + (c.totalPaid ?? c.totalAdvancePaid ?? 0), 0) || 0;
+  const totalWaivedAgg =
+    data?.customers?.reduce((acc, c) => acc + (c.totalWaived || 0), 0) || 0;
   const totalRemainingAgg =
     data?.customers?.reduce((acc, c) => acc + (c.totalRemaining || 0), 0) || 0;
 
@@ -120,6 +131,19 @@ export default function OwnerCustomersPage() {
     totalRemaining: ledgerData?.remainingBalance || 0,
     bookingsCount: ledgerData?.bookingsCount || 0,
   };
+  const activeGrossBilled = Number(activeLedger.totalGrossBilled ?? activeLedger.totalBilled ?? 0);
+  const activeWaivedTotal = Number(activeLedger.totalWaived || 0);
+  const activePaidTotal = Number(activeLedger.totalPaid || 0);
+  const activeRemainingTotal = Number(activeLedger.totalRemaining || 0);
+  const activeAccountStatus =
+    activeLedger.accountStatus ||
+    computeAccountStatus({
+      totalBooking: activeGrossBilled,
+      paid: activePaidTotal,
+      waived: activeWaivedTotal,
+      remaining: activeRemainingTotal,
+    });
+  const activeWaivers = ledgerData?.waivers || [];
 
   return (
     <div className="space-y-5 select-none font-sans">
@@ -163,68 +187,91 @@ export default function OwnerCustomersPage() {
       </div>
 
       {/* ============================================================== */}
-      {/* 2. UNIFIED 4-COLUMN KPI CARD (Matches screenshot exactly)      */}
+      {/* 2. UNIFIED 5-METRIC KPI CARD                                   */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#e5ded4] shadow-2xs">
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
         {/* Col 1: Total Clients */}
-        <div>
+        <div className="lg:pr-4">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
             TOTAL CLIENTS
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#1f2421] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal mt-1.5">
             {totalCustomers}
           </p>
-          <p className="text-xs text-[#7a6f60] font-normal mt-1">Registered accounts</p>
+          <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Registered accounts</p>
         </div>
 
-        {/* Col 2: Total Invoiced */}
-        <div className="md:pl-6 pt-4 md:pt-0">
+        {/* Col 2: Total Booking Amount */}
+        <div className="lg:px-4 pt-3 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
-            TOTAL INVOICED
+            TOTAL BOOKING AMOUNT
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#1f2421] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal mt-1.5 tabular-nums">
             PKR {totalBilledAgg.toLocaleString()}
           </p>
-          <p className="text-xs text-[#7a6f60] font-normal mt-1">Active reservations</p>
+          <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Gross agreed bookings</p>
         </div>
 
-        {/* Col 3: Collected Advance */}
-        <div className="md:pl-6 pt-4 md:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
-            COLLECTED ADVANCE
+        {/* Col 3: Total Paid */}
+        <div className="lg:px-4 pt-3 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+            TOTAL PAID
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#1f2421] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-emerald-800 font-normal mt-1.5 tabular-nums">
             PKR {totalPaidAgg.toLocaleString()}
           </p>
-          <p className="text-xs text-[#7a6f60] font-normal mt-1">Verified receipts</p>
+          <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Verified cash & bank</p>
         </div>
 
-        {/* Col 4: Receivable Balance */}
-        <div className="md:pl-6 pt-4 md:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
-            RECEIVABLE BALANCE
+        {/* Col 4: Total Waived */}
+        <div className="lg:px-4 pt-3 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+            TOTAL WAIVED
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#c28e36] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-amber-800 font-normal mt-1.5 tabular-nums">
+            PKR {totalWaivedAgg.toLocaleString()}
+          </p>
+          <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Discounts / waivers</p>
+        </div>
+
+        {/* Col 5: Balance Due */}
+        <div className="col-span-2 lg:col-span-1 lg:pl-4 pt-3 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
+            BALANCE DUE
+          </span>
+          <p className="font-serif text-2xl sm:text-3xl text-[#c28e36] font-normal mt-1.5 tabular-nums">
             PKR {totalRemainingAgg.toLocaleString()}
           </p>
-          <p className="text-xs text-[#7a6f60] font-normal mt-1">Pending collection</p>
+          <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Pending receivable</p>
         </div>
       </div>
 
       {/* ============================================================== */}
-      {/* 3. SEARCH ROW (Directly on canvas above table)                 */}
+      {/* 3. SEARCH & DATE FILTER ROW (Directly on canvas above table)   */}
       {/* ============================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-        <div className="relative w-full sm:w-80">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative w-full sm:w-72 md:w-80">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by customer name, phone number, or CNIC..."
+              className="w-full rounded-lg border border-[#d6cec3] bg-white/70 py-2 px-3.5 text-xs text-[#1f2421] placeholder-[#7a7368] focus:border-[#1e382b] focus:outline-none transition"
+            />
+          </div>
+
+          <DateRangeFilter
+            value={dateFilter}
+            onChange={(next) => {
+              setDateFilter(next);
               setPage(1);
             }}
-            placeholder="Search by customer name, phone number, or CNIC..."
-            className="w-full rounded-lg border border-[#d6cec3] bg-white/70 py-2 px-3.5 text-xs text-[#1f2421] placeholder-[#7a7368] focus:border-[#1e382b] focus:outline-none transition"
+            placeholder="Calendar"
+            align="left"
           />
         </div>
 
@@ -245,10 +292,19 @@ export default function OwnerCustomersPage() {
             </div>
           ) : data?.customers && data.customers.length > 0 ? (
             data.customers.map((c) => {
-              const billed = c.totalBookingsAmount || 0;
-              const paid = c.totalAdvancePaid || 0;
+              const billed = c.totalGrossAmount ?? c.totalBookingsAmount ?? 0;
+              const paid = c.totalPaid ?? c.totalAdvancePaid ?? 0;
+              const waived = c.totalWaived || 0;
               const remaining = c.totalRemaining || 0;
               const bookingsCount = c.totalBookingsCount ?? c._count?.bookings ?? 0;
+              const accountStatus =
+                c.accountStatus ||
+                computeAccountStatus({
+                  totalBooking: billed,
+                  paid,
+                  waived,
+                  remaining,
+                });
 
               return (
                 <div key={c.id} className="p-4 space-y-3">
@@ -262,26 +318,49 @@ export default function OwnerCustomersPage() {
                         <p className="text-[11px] text-[#7a6f60] font-mono">{c.phone}</p>
                       </div>
                     </div>
-                    <span className="text-xs text-[#1f2421]">
-                      {bookingsCount} {bookingsCount === 1 ? "Event" : "Events"}
-                    </span>
+                    <div className="text-right">
+                      <span className="text-xs text-[#1f2421] block">
+                        {bookingsCount} {bookingsCount === 1 ? "Event" : "Events"}
+                      </span>
+                      <span
+                        className={`inline-block mt-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                          accountStatus === "Fully Paid"
+                            ? "border-[#cce5d6] bg-[#eaf5ef] text-[#1e382b]"
+                            : accountStatus === "Fully Settled"
+                            ? "border-amber-300 bg-amber-50 text-amber-900"
+                            : accountStatus === "Partially Paid"
+                            ? "border-[#f4dfb6] bg-[#fef8ed] text-[#8a5d12]"
+                            : accountStatus === "Unpaid"
+                            ? "border-rose-200 bg-rose-50 text-rose-800"
+                            : "border-[#d6cec3] bg-white text-[#7a6f60]"
+                        }`}
+                      >
+                        {accountStatus}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/60 p-2 text-center text-xs border border-[#e5ded4]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-white/60 p-2 text-center text-xs border border-[#e5ded4]">
                     <div>
-                      <span className="text-[10px] text-[#7a6f60] font-medium">Invoiced</span>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Total Booking</span>
                       <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
                         PKR {billed.toLocaleString()}
                       </p>
                     </div>
                     <div>
-                      <span className="text-[10px] text-[#7a6f60] font-medium">Advance</span>
-                      <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Total Paid</span>
+                      <p className="font-semibold text-emerald-800 text-xs mt-0.5">
                         PKR {paid.toLocaleString()}
                       </p>
                     </div>
                     <div>
-                      <span className="text-[10px] text-[#7a6f60] font-medium">Balance</span>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Total Waived</span>
+                      <p className="font-semibold text-amber-800 text-xs mt-0.5">
+                        PKR {waived.toLocaleString()}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Balance Due</span>
                       <p className="font-semibold text-[#c28e36] text-xs mt-0.5">
                         PKR {remaining.toLocaleString()}
                       </p>
@@ -327,18 +406,20 @@ export default function OwnerCustomersPage() {
           <table className="w-full text-left text-xs text-[#1f2421]">
             <thead className="bg-[#faf7f2] text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4] select-none">
               <tr>
-                <th className="px-5 py-3.5">Customer & Contact</th>
-                <th className="px-5 py-3.5">Bookings</th>
-                <th className="px-5 py-3.5 text-right">Total Invoiced</th>
-                <th className="px-5 py-3.5 text-right">Advance Paid</th>
-                <th className="px-5 py-3.5 text-center">Balance Due</th>
-                <th className="px-5 py-3.5 text-right">Actions</th>
+                <th className="px-4 py-3.5">Customer & Contact</th>
+                <th className="px-4 py-3.5">Bookings</th>
+                <th className="px-4 py-3.5 text-right">Total Booking Amount</th>
+                <th className="px-4 py-3.5 text-right">Total Paid</th>
+                <th className="px-4 py-3.5 text-right">Total Waived</th>
+                <th className="px-4 py-3.5 text-right">Balance Due</th>
+                <th className="px-4 py-3.5 text-center">Account Status</th>
+                <th className="px-4 py-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e5ded4]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
+                  <td colSpan={8} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
                     <div className="flex justify-center">
                       <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent" />
                     </div>
@@ -346,15 +427,24 @@ export default function OwnerCustomersPage() {
                 </tr>
               ) : data?.customers && data.customers.length > 0 ? (
                 data.customers.map((c) => {
-                  const billed = c.totalBookingsAmount || 0;
-                  const paid = c.totalAdvancePaid || 0;
+                  const billed = c.totalGrossAmount ?? c.totalBookingsAmount ?? 0;
+                  const paid = c.totalPaid ?? c.totalAdvancePaid ?? 0;
+                  const waived = c.totalWaived || 0;
                   const remaining = c.totalRemaining || 0;
                   const bookingsCount = c.totalBookingsCount ?? c._count?.bookings ?? 0;
+                  const accountStatus =
+                    c.accountStatus ||
+                    computeAccountStatus({
+                      totalBooking: billed,
+                      paid,
+                      waived,
+                      remaining,
+                    });
 
                   return (
                     <tr key={c.id} className="hover:bg-[#ebe3d7]/20 transition">
                       {/* Customer & Contact */}
-                      <td className="px-5 py-4">
+                      <td className="px-4 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full bg-[#ebe3d7] text-[#1f2421] font-bold text-xs flex items-center justify-center shrink-0 uppercase">
                             {c.name ? c.name.charAt(0) : "C"}
@@ -371,35 +461,51 @@ export default function OwnerCustomersPage() {
                       </td>
 
                       {/* Bookings */}
-                      <td className="px-5 py-4 text-xs text-[#1f2421] font-normal">
+                      <td className="px-4 py-4 text-xs text-[#1f2421] font-normal whitespace-nowrap">
                         {bookingsCount} {bookingsCount === 1 ? "Event" : "Events"}
                       </td>
 
-                      {/* Total Invoiced */}
-                      <td className="px-5 py-4 text-right font-semibold text-[#1f2421]">
+                      {/* Total Booking Amount */}
+                      <td className="px-4 py-4 text-right font-semibold text-[#1f2421] whitespace-nowrap">
                         PKR {billed.toLocaleString()}
                       </td>
 
-                      {/* Advance Paid */}
-                      <td className="px-5 py-4 text-right font-semibold text-[#1f2421]">
+                      {/* Total Paid */}
+                      <td className="px-4 py-4 text-right font-semibold text-emerald-800 whitespace-nowrap">
                         PKR {paid.toLocaleString()}
                       </td>
 
+                      {/* Total Waived */}
+                      <td className="px-4 py-4 text-right font-semibold text-amber-800 whitespace-nowrap">
+                        PKR {waived.toLocaleString()}
+                      </td>
+
                       {/* Balance Due */}
-                      <td className="px-5 py-4 text-center">
-                        {remaining <= 0 ? (
-                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full border border-[#d6cec3] bg-white text-xs font-semibold text-[#1f2421]">
-                            ✓ Cleared
-                          </span>
-                        ) : (
-                          <span className="text-xs font-semibold text-[#c28e36]">
-                            PKR {remaining.toLocaleString()}
-                          </span>
-                        )}
+                      <td className="px-4 py-4 text-right font-semibold text-[#c28e36] whitespace-nowrap">
+                        PKR {remaining.toLocaleString()}
+                      </td>
+
+                      {/* Account Status */}
+                      <td className="px-4 py-4 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-semibold ${
+                            accountStatus === "Fully Paid"
+                              ? "border-[#cce5d6] bg-[#eaf5ef] text-[#1e382b]"
+                              : accountStatus === "Fully Settled"
+                              ? "border-amber-300 bg-amber-50 text-amber-900"
+                              : accountStatus === "Partially Paid"
+                              ? "border-[#f4dfb6] bg-[#fef8ed] text-[#8a5d12]"
+                              : accountStatus === "Unpaid"
+                              ? "border-rose-200 bg-rose-50 text-rose-800"
+                              : "border-[#d6cec3] bg-white text-[#7a6f60]"
+                          }`}
+                        >
+                          {accountStatus}
+                        </span>
                       </td>
 
                       {/* Actions */}
-                      <td className="px-5 py-4 text-right whitespace-nowrap">
+                      <td className="px-4 py-4 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-2.5">
                           <button
                             onClick={() => setSelectedCustomerId(c.id)}
@@ -429,7 +535,7 @@ export default function OwnerCustomersPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={6} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
+                  <td colSpan={8} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
                     No customer accounts found matching your query.
                   </td>
                 </tr>
@@ -554,20 +660,29 @@ export default function OwnerCustomersPage() {
 
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
-                        Account Balance Status
+                        Account Status
                       </span>
                       <div className="mt-1">
-                        {activeLedger.totalRemaining <= 0 ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border border-[#d6cec3] bg-white text-[#1f2421]">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+                            activeAccountStatus === "Fully Paid"
+                              ? "border-[#cce5d6] bg-[#eaf5ef] text-[#1e382b]"
+                              : activeAccountStatus === "Fully Settled"
+                              ? "border-amber-300 bg-amber-50 text-amber-900"
+                              : activeAccountStatus === "Partially Paid"
+                              ? "border-[#f4dfb6] bg-[#fef8ed] text-[#8a5d12]"
+                              : activeAccountStatus === "Unpaid"
+                              ? "border-rose-200 bg-rose-50 text-rose-800"
+                              : "border-[#d6cec3] bg-white text-[#1f2421]"
+                          }`}
+                        >
+                          {activeRemainingTotal <= 0 ? (
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            <span>CLEARED (0 DUE)</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                          ) : (
                             <Clock className="h-3.5 w-3.5 text-amber-600" />
-                            <span>PKR {activeLedger.totalRemaining.toLocaleString()} DUE</span>
-                          </span>
-                        )}
+                          )}
+                          <span>{activeAccountStatus}</span>
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -576,34 +691,34 @@ export default function OwnerCustomersPage() {
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
-                        Net Invoiced
+                        Total Booking Amount
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl mt-0.5">
-                        PKR {activeLedger.totalBilled.toLocaleString()}
+                      <p className="font-serif text-xl sm:text-2xl mt-0.5 tabular-nums">
+                        PKR {activeGrossBilled.toLocaleString()}
                       </p>
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
-                        Cash Paid
+                        Total Paid
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-emerald-300 mt-0.5">
-                        PKR {activeLedger.totalPaid.toLocaleString()}
+                      <p className="font-serif text-xl sm:text-2xl text-emerald-300 mt-0.5 tabular-nums">
+                        PKR {activePaidTotal.toLocaleString()}
                       </p>
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                        Waived Discount
+                        Total Waived
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-amber-300 mt-0.5">
-                        PKR {Number(activeLedger.totalWaived || 0).toLocaleString()}
+                      <p className="font-serif text-xl sm:text-2xl text-amber-300 mt-0.5 tabular-nums">
+                        PKR {activeWaivedTotal.toLocaleString()}
                       </p>
                     </div>
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
-                        Remaining Payable
+                        Balance Due
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-[#c28e36] mt-0.5">
-                        PKR {activeLedger.totalRemaining.toLocaleString()}
+                      <p className="font-serif text-xl sm:text-2xl text-[#c28e36] mt-0.5 tabular-nums">
+                        PKR {activeRemainingTotal.toLocaleString()}
                       </p>
                     </div>
                   </div>
@@ -620,79 +735,75 @@ export default function OwnerCustomersPage() {
                           <tr>
                             <th className="px-4 py-3">Event Date & Session</th>
                             <th className="px-4 py-3">Hall / Event</th>
-                            <th className="px-4 py-3 text-right">Total Price</th>
-                            <th className="px-4 py-3 text-right">Advance Paid</th>
+                            <th className="px-4 py-3 text-right">Total Booking</th>
+                            <th className="px-4 py-3 text-right">Total Paid</th>
+                            <th className="px-4 py-3 text-right">Waived</th>
                             <th className="px-4 py-3 text-right">Balance Due</th>
-                            <th className="px-4 py-3 text-center">Status</th>
+                            <th className="px-4 py-3 text-center">Payment Status</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#e5ded4]">
                           {ledgerData?.bookings && ledgerData.bookings.length > 0 ? (
-                            ledgerData.bookings.map((b: any) => (
-                              <tr key={b.id} className="hover:bg-[#ebe3d7]/20">
-                                <td className="px-4 py-3">
-                                  <div className="font-bold text-[#1f2421]">
-                                    {b.eventDate ? format(parseISO(b.eventDate), "dd MMM yyyy") : "—"}
-                                  </div>
-                                  <div className="flex items-center gap-1 text-[11px] font-medium text-[#7a6f60] mt-0.5">
-                                    {b.sessionType === "DAY" ? (
-                                      <>
-                                        <Sun className="h-3 w-3 text-amber-500" />
-                                        <span>Day Session</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Moon className="h-3 w-3 text-indigo-500" />
-                                        <span>Night Session</span>
-                                      </>
-                                    )}
-                                  </div>
-                                </td>
+                            ledgerData.bookings.map((b: any) => {
+                              const fin = computeBookingFinancials(b);
+                              const isNight = b.notes?.includes("[SESSION:NIGHT]");
+                              return (
+                                <tr key={b.id} className="hover:bg-[#ebe3d7]/20">
+                                  <td className="px-4 py-3">
+                                    <div className="font-bold text-[#1f2421]">
+                                      {b.eventDate ? format(parseISO(b.eventDate), "dd MMM yyyy") : "—"}
+                                    </div>
+                                    <div className="flex items-center gap-1 text-[11px] font-medium text-[#7a6f60] mt-0.5">
+                                      {!isNight ? (
+                                        <>
+                                          <Sun className="h-3 w-3 text-amber-500" />
+                                          <span>Day Session</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Moon className="h-3 w-3 text-indigo-500" />
+                                          <span>Night Session</span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </td>
 
-                                <td className="px-4 py-3">
-                                  <div className="font-semibold text-[#1f2421]">
-                                    {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
-                                  </div>
-                                  <div className="text-[11px] text-[#7a6f60]">{b.eventType || "Event"}</div>
-                                </td>
+                                  <td className="px-4 py-3">
+                                    <div className="font-semibold text-[#1f2421]">
+                                      {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                                    </div>
+                                    <div className="text-[11px] text-[#7a6f60] font-mono">
+                                      {b.bookingNumber} · {b.eventType || "Event"}
+                                    </div>
+                                  </td>
 
-                                <td className="px-4 py-3 text-right font-bold text-[#1f2421]">
-                                  PKR {Number(b.totalAmount || 0).toLocaleString()}
-                                  {Number(b.waivedAmount || 0) > 0 && (
-                                    <span className="block text-[10px] font-semibold text-amber-700">
-                                      Waived: -{Number(b.waivedAmount).toLocaleString()}
+                                  <td className="px-4 py-3 text-right font-bold text-[#1f2421]">
+                                    PKR {fin.totalBooking.toLocaleString()}
+                                  </td>
+
+                                  <td className="px-4 py-3 text-right font-semibold text-emerald-800">
+                                    PKR {fin.paid.toLocaleString()}
+                                  </td>
+
+                                  <td className="px-4 py-3 text-right font-semibold text-amber-800">
+                                    PKR {fin.waived.toLocaleString()}
+                                  </td>
+
+                                  <td className="px-4 py-3 text-right font-semibold text-[#c28e36]">
+                                    PKR {fin.remaining.toLocaleString()}
+                                  </td>
+
+                                  <td className="px-4 py-3 text-center">
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border border-[#e5ded4] bg-[#faf7f2] text-[#1f2421]">
+                                      {fin.paymentStatus}
                                     </span>
-                                  )}
-                                </td>
-
-                                <td className="px-4 py-3 text-right font-semibold text-[#1f2421]">
-                                  PKR {Number(b.advanceAmount || 0).toLocaleString()}
-                                </td>
-
-                                <td className="px-4 py-3 text-right font-semibold text-[#c28e36]">
-                                  PKR {Number(b.remainingAmount || 0).toLocaleString()}
-                                </td>
-
-                                <td className="px-4 py-3 text-center">
-                                  <span
-                                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                      b.status === "CONFIRMED"
-                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                        : b.status === "HOLD"
-                                        ? "bg-amber-50 text-amber-700 border border-amber-200"
-                                        : b.status === "CANCELLED"
-                                        ? "bg-rose-50 text-rose-700 border border-rose-200"
-                                        : "bg-gray-100 text-gray-700"
-                                    }`}
-                                  >
-                                    {b.status}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))
+                                  </td>
+                                </tr>
+                              );
+                            })
                           ) : (
                             <tr>
-                              <td colSpan={6} className="px-4 py-8 text-center text-[#7a6f60]">
+                              <td colSpan={7} className="px-4 py-8 text-center text-[#7a6f60]">
                                 No booking records recorded for this customer.
                               </td>
                             </tr>
@@ -701,6 +812,44 @@ export default function OwnerCustomersPage() {
                       </table>
                     </div>
                   </div>
+
+                  {/* Separate Waived Amounts / Discount Entries */}
+                  {activeWaivers.length > 0 && (
+                    <div>
+                      <h5 className="text-xs font-bold uppercase tracking-wider text-amber-800 mb-2 flex items-center gap-1.5">
+                        <BadgePercent className="h-3.5 w-3.5" />
+                        <span>Waived Balances & Discounts (Separate Entries — Not Received Cash)</span>
+                      </h5>
+                      <div className="rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden">
+                        <table className="w-full text-left text-xs text-[#1f2421]">
+                          <thead className="bg-amber-100/60 font-bold uppercase text-[10px] text-amber-900 border-b border-amber-200">
+                            <tr>
+                              <th className="px-4 py-2.5">Booking #</th>
+                              <th className="px-4 py-2.5">Reason</th>
+                              <th className="px-4 py-2.5">Date</th>
+                              <th className="px-4 py-2.5">Owner</th>
+                              <th className="px-4 py-2.5 text-right">Waived Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-amber-200/70">
+                            {activeWaivers.map((w) => (
+                              <tr key={w.id}>
+                                <td className="px-4 py-2.5 font-mono font-bold text-amber-950">{w.bookingNumber}</td>
+                                <td className="px-4 py-2.5 font-medium text-amber-900">{w.reason}</td>
+                                <td className="px-4 py-2.5 font-mono text-amber-800">
+                                  {w.waivedAt ? new Date(w.waivedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
+                                </td>
+                                <td className="px-4 py-2.5 text-amber-900">{w.ownerName}</td>
+                                <td className="px-4 py-2.5 text-right font-bold text-amber-900">
+                                  PKR {Number(w.amount).toLocaleString()}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
                 </>
               ) : null}
             </div>
@@ -843,18 +992,20 @@ export default function OwnerCustomersPage() {
 
                     <div className="text-right">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60] block mb-1">
-                        Ledger Status
+                        Account Status
                       </span>
                       <div className="mt-1">
-                        {activeLedger.totalRemaining <= 0 ? (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                            CLEARED (0 DUE)
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                            PKR {activeLedger.totalRemaining.toLocaleString()} DUE
-                          </span>
-                        )}
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
+                            activeAccountStatus === "Fully Paid"
+                              ? "bg-emerald-100 text-emerald-800 border-emerald-300"
+                              : activeAccountStatus === "Fully Settled"
+                              ? "bg-amber-100 text-amber-900 border-amber-300"
+                              : "bg-amber-50 text-amber-900 border-amber-200"
+                          }`}
+                        >
+                          {activeAccountStatus.toUpperCase()}
+                        </span>
                       </div>
                       <p className="text-xs text-[#7a6f60] mt-2">
                         Total Recorded Bookings: <strong>{activeLedger.bookingsCount}</strong>
@@ -869,41 +1020,49 @@ export default function OwnerCustomersPage() {
                         <th className="px-3 py-2.5">Date & Session</th>
                         <th className="px-3 py-2.5">Hall Venue</th>
                         <th className="px-3 py-2.5">Event Type</th>
-                        <th className="px-3 py-2.5 text-right">Agreed Rent</th>
-                        <th className="px-3 py-2.5 text-right">Advance Paid</th>
+                        <th className="px-3 py-2.5 text-right">Total Booking</th>
+                        <th className="px-3 py-2.5 text-right">Total Paid</th>
+                        <th className="px-3 py-2.5 text-right">Waived</th>
                         <th className="px-3 py-2.5 text-right">Balance Due</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e5ded4]">
                       {ledgerData?.bookings && ledgerData.bookings.length > 0 ? (
-                        ledgerData.bookings.map((b: any) => (
-                          <tr key={b.id}>
-                            <td className="px-3 py-2.5">
-                              <span className="font-bold text-[#1f2421]">
-                                {b.eventDate ? format(parseISO(b.eventDate), "dd MMM yyyy") : "—"}
-                              </span>
-                              <span className="block text-[10px] text-[#7a6f60]">
-                                {b.sessionType === "DAY" ? "Day Session" : "Night Session"}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2.5 font-semibold text-[#1f2421]">
-                              {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
-                            </td>
-                            <td className="px-3 py-2.5 text-[#7a6f60]">{b.eventType || "Event"}</td>
-                            <td className="px-3 py-2.5 text-right font-bold text-[#1f2421]">
-                              PKR {Number(b.totalAmount || 0).toLocaleString()}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-bold text-emerald-800">
-                              PKR {Number(b.advanceAmount || 0).toLocaleString()}
-                            </td>
-                            <td className="px-3 py-2.5 text-right font-bold text-amber-800">
-                              PKR {Number(b.remainingAmount || 0).toLocaleString()}
-                            </td>
-                          </tr>
-                        ))
+                        ledgerData.bookings.map((b: any) => {
+                          const fin = computeBookingFinancials(b);
+                          const isNight = b.notes?.includes("[SESSION:NIGHT]");
+                          return (
+                            <tr key={b.id}>
+                              <td className="px-3 py-2.5">
+                                <span className="font-bold text-[#1f2421]">
+                                  {b.eventDate ? format(parseISO(b.eventDate), "dd MMM yyyy") : "—"}
+                                </span>
+                                <span className="block text-[10px] text-[#7a6f60]">
+                                  {!isNight ? "Day Session" : "Night Session"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2.5 font-semibold text-[#1f2421]">
+                                {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                              </td>
+                              <td className="px-3 py-2.5 text-[#7a6f60]">{b.eventType || "Event"}</td>
+                              <td className="px-3 py-2.5 text-right font-bold text-[#1f2421]">
+                                PKR {fin.totalBooking.toLocaleString()}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-bold text-emerald-800">
+                                PKR {fin.paid.toLocaleString()}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-bold text-amber-800">
+                                PKR {fin.waived.toLocaleString()}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-bold text-[#c28e36]">
+                                PKR {fin.remaining.toLocaleString()}
+                              </td>
+                            </tr>
+                          );
+                        })
                       ) : (
                         <tr>
-                          <td colSpan={6} className="px-3 py-8 text-center text-[#7a6f60]">
+                          <td colSpan={7} className="px-3 py-8 text-center text-[#7a6f60]">
                             No event bookings on record for this customer.
                           </td>
                         </tr>
@@ -911,32 +1070,69 @@ export default function OwnerCustomersPage() {
                     </tbody>
                   </table>
 
+                  {/* Separate Waived Balances Table in Printable Report */}
+                  {activeWaivers.length > 0 && (
+                    <div className="mb-6">
+                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-amber-800 mb-2">
+                        Separate Waiver & Discount Records (Not Counted as Payments)
+                      </h4>
+                      <table className="w-full text-left text-xs border border-amber-200 rounded-lg overflow-hidden">
+                        <thead className="bg-amber-50 font-bold uppercase text-[10px] text-amber-900 border-b border-amber-200">
+                          <tr>
+                            <th className="px-3 py-2">Booking #</th>
+                            <th className="px-3 py-2">Reason</th>
+                            <th className="px-3 py-2">Waived Date</th>
+                            <th className="px-3 py-2">Authorized By</th>
+                            <th className="px-3 py-2 text-right">Waived Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-amber-200/70">
+                          {activeWaivers.map((w) => (
+                            <tr key={w.id}>
+                              <td className="px-3 py-2 font-mono font-bold text-[#1f2421]">{w.bookingNumber}</td>
+                              <td className="px-3 py-2 text-[#1f2421]">{w.reason}</td>
+                              <td className="px-3 py-2 font-mono text-[#7a6f60]">
+                                {w.waivedAt ? new Date(w.waivedAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
+                              </td>
+                              <td className="px-3 py-2 text-[#1f2421]">{w.ownerName}</td>
+                              <td className="px-3 py-2 text-right font-bold text-amber-800">
+                                PKR {Number(w.amount).toLocaleString()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
                   {/* Financial Balance Summary Footer */}
                   <div className="flex justify-end mb-8">
-                    <div className="w-72 rounded-xl bg-[#faf7f2] border border-[#e5ded4] p-4 text-xs space-y-2">
+                    <div className="w-80 rounded-xl bg-[#faf7f2] border border-[#e5ded4] p-4 text-xs space-y-2">
                       <div className="flex justify-between">
-                        <span className="text-[#7a6f60]">Gross Agreed Rent:</span>
+                        <span className="text-[#7a6f60]">Total Booking Amount:</span>
                         <span className="font-bold text-[#1f2421]">
-                          PKR {(activeLedger.totalGrossBilled ?? activeLedger.totalBilled).toLocaleString()}
+                          PKR {activeGrossBilled.toLocaleString()}
                         </span>
                       </div>
-                      {Number(activeLedger.totalWaived || 0) > 0 && (
-                        <div className="flex justify-between text-amber-800">
-                          <span>Waived / Discount:</span>
-                          <span className="font-bold">
-                            - PKR {Number(activeLedger.totalWaived).toLocaleString()}
-                          </span>
-                        </div>
-                      )}
                       <div className="flex justify-between text-emerald-800">
-                        <span>Cash Paid:</span>
+                        <span>Total Paid:</span>
                         <span className="font-bold">
-                          PKR {activeLedger.totalPaid.toLocaleString()}
+                          PKR {activePaidTotal.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-amber-800">
+                        <span>Total Waived:</span>
+                        <span className="font-bold">
+                          PKR {activeWaivedTotal.toLocaleString()}
                         </span>
                       </div>
                       <div className="flex justify-between text-[#c28e36] font-bold border-t border-[#e5ded4] pt-2 text-sm">
-                        <span>Total Due:</span>
-                        <span>PKR {activeLedger.totalRemaining.toLocaleString()}</span>
+                        <span>Balance Due:</span>
+                        <span>PKR {activeRemainingTotal.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-[#1f2421] font-semibold border-t border-[#e5ded4]/60 pt-1.5">
+                        <span>Account Status:</span>
+                        <span>{activeAccountStatus}</span>
                       </div>
                     </div>
                   </div>

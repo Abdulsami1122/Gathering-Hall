@@ -35,7 +35,15 @@ export interface OwnerOverview {
   advanceReceived: number;
   remainingPayments: number;
   monthlyIncome: number;
-  monthlyChart: { month: string; revenue: number; bookings: number }[];
+  monthlyChart: {
+    month: string;
+    shortMonth?: string;
+    yearMonth?: string;
+    revenue: number;
+    bookings: number;
+    bookingsCount?: number;
+    isSelected?: boolean;
+  }[];
   recentBookings: any[];
   upcomingEvents: any[];
 }
@@ -67,12 +75,12 @@ export interface CommissionReport {
 }
 
 export const reportApi = {
-  async getOverview() {
-    return api.get<SuperAdminOverview | OwnerOverview>("/reports/overview");
+  async getOverview(params?: { startDate?: string; endDate?: string }) {
+    return api.get<SuperAdminOverview | OwnerOverview>("/reports/overview", { params });
   },
 
-  async getHallIncome() {
-    return api.get<{ reports: HallIncomeReport[] }>("/reports/halls");
+  async getHallIncome(params?: { startDate?: string; endDate?: string }) {
+    return api.get<{ reports: HallIncomeReport[] }>("/reports/halls", { params });
   },
 
   async getCommissionReports() {

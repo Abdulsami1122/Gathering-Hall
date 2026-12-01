@@ -9,7 +9,9 @@ export class ReportController {
         apiError(res, "Authentication required", 401);
         return;
       }
-      const data = await reportService.getOverview(req.user);
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
+      const data = await reportService.getOverview(req.user, { startDate, endDate });
       apiSuccess(res, data);
     } catch (err: unknown) {
       next(err);
@@ -31,7 +33,9 @@ export class ReportController {
         apiError(res, "Authentication required", 401);
         return;
       }
-      const data = await reportService.getHallIncomeReport(req.user);
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
+      const data = await reportService.getHallIncomeReport(req.user, { startDate, endDate });
       apiSuccess(res, { halls: data, reports: data });
     } catch (err: unknown) {
       next(err);

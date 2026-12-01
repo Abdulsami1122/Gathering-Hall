@@ -135,14 +135,15 @@ export default function OwnerSettingsPage() {
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Fetch owner's single hall from backend
+  // Fetch owner's single hall from backend (scoped to current user.id)
   const { data: hallsData } = useQuery({
-    queryKey: ["owner-hall-single"],
+    queryKey: ["owner-hall-single", user?.id],
     queryFn: async () => {
       const res = await hallApi.getAll();
       const list = (res as any)?.halls || [];
       return list as Hall[];
     },
+    enabled: !!user?.id,
   });
 
   const singleHall = hallsData?.[0] || null;
@@ -157,6 +158,12 @@ export default function OwnerSettingsPage() {
   const [ownerName, setOwnerName] = useState(user?.name || "");
   const [phone, setPhone] = useState(user?.phone || "");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setOwnerName(user?.name || "");
+    setPhone(user?.phone || "");
+    setLogoUrl(brandSettings.logoUrl);
+  }, [user?.id, user?.name, user?.phone, brandSettings.logoUrl]);
 
   // Sync hall details when fetched
   useEffect(() => {

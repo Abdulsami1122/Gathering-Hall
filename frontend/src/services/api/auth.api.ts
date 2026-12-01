@@ -7,6 +7,8 @@ export interface User {
   phone: string | null;
   role: "SUPER_ADMIN" | "HALL_OWNER";
   status: "PENDING" | "APPROVED" | "REJECTED" | "BLOCKED";
+  hallId?: string | null;
+  hallName?: string | null;
   createdAt: string;
 }
 

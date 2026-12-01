@@ -31,12 +31,36 @@ export interface Payment {
   };
 }
 
+export interface WaiverRecord {
+  id: string;
+  bookingId: string;
+  bookingNumber: string;
+  customerName: string;
+  customerPhone?: string;
+  eventDate: string;
+  hallName: string;
+  ownerName: string;
+  amount: number;
+  reason: string;
+  waivedAt: string;
+  totalBookingAmount: number;
+  totalPaid: number;
+  remainingAmount: number;
+}
+
 export const paymentApi = {
   async getAll(params?: { bookingId?: string; startDate?: string; endDate?: string; page?: number; limit?: number }) {
-    return api.get<{ payments: Payment[]; pagination: { total: number; page: number; totalPages: number } }>(
-      "/payments",
-      { params }
-    );
+    return api.get<{
+      payments: Payment[];
+      waivers?: WaiverRecord[];
+      totals?: {
+        totalCashReceived: number;
+        totalWaivedAmount: number;
+        paymentsCount: number;
+        waiversCount: number;
+      };
+      pagination: { total: number; page: number; totalPages: number };
+    }>("/payments", { params });
   },
 
   async addPayment(data: {

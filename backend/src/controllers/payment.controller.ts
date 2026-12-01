@@ -23,10 +23,12 @@ export class PaymentController {
         return;
       }
       const bookingId = req.query.bookingId as string | undefined;
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
 
-      const result = await paymentService.getAllPayments({ bookingId, page, limit }, req.user);
+      const result = await paymentService.getAllPayments({ bookingId, startDate, endDate, page, limit }, req.user);
       apiSuccess(res, result);
     } catch (err: unknown) {
       next(err);

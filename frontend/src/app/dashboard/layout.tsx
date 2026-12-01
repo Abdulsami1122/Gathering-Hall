@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
+import { hallApi } from "@/services/api/hall.api";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import {
@@ -48,11 +50,28 @@ const MOBILE_BOTTOM_NAV = [
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, logout, brandSettings } = useAuth();
+  const { user, isLoading, logout, brandSettings, updateBrandSettings } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Ensure the active owner's single hall name is always synced in the sidebar immediately after login/account switch
+  const { data: ownerHallData } = useQuery({
+    queryKey: ["owner-hall-single", user?.id],
+    queryFn: async () => {
+      const res = await hallApi.getAll();
+      const list = (res as any)?.halls || [];
+      return list[0] || null;
+    },
+    enabled: !!user && user.role === "HALL_OWNER",
+  });
+
+  useEffect(() => {
+    if (ownerHallData?.name && ownerHallData.name !== brandSettings.hallName) {
+      updateBrandSettings({ hallName: ownerHallData.name });
+    }
+  }, [ownerHallData?.name, brandSettings.hallName, updateBrandSettings]);
 
   useScrollLock(mobileMenuOpen);
 

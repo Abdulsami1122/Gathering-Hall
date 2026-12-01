@@ -28,11 +28,13 @@ export class BookingController {
       const status = req.query.status as BookingStatus | undefined;
       const search = req.query.search as string | undefined;
       const eventDate = req.query.eventDate as string | undefined;
+      const startDate = req.query.startDate as string | undefined;
+      const endDate = req.query.endDate as string | undefined;
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
 
       const result = await bookingService.getAllBookings(
-        { hallId, ownerId, status, search, eventDate, page, limit },
+        { hallId, ownerId, status, search, eventDate, startDate, endDate, page, limit },
         req.user
       );
       apiSuccess(res, result);

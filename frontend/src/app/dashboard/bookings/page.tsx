@@ -6,6 +6,8 @@ import { bookingApi, Booking } from "@/services/api/booking.api";
 import { paymentApi, Payment } from "@/services/api/payment.api";
 import { hallApi } from "@/services/api/hall.api";
 import { Modal } from "@/components/ui/modal";
+import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
+import { computeBookingFinancials } from "@/lib/financials";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
 import Link from "next/link";
 import {
@@ -38,6 +40,7 @@ export default function OwnerBookingsPage() {
   const { sessionSettings, brandSettings } = useAuth();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
   const [page, setPage] = useState(1);
 
   // Modals state
@@ -121,11 +124,13 @@ export default function OwnerBookingsPage() {
 
   // Fetch Owner's Bookings
   const { data, isLoading } = useQuery({
-    queryKey: ["owner-bookings", search, statusFilter, page],
+    queryKey: ["owner-bookings", search, statusFilter, dateFilter.startDate || null, dateFilter.endDate || null, page],
     queryFn: async () => {
       const res = await bookingApi.getAll({
         search: search.trim() || undefined,
         status: statusFilter === "ALL" ? undefined : statusFilter,
+        startDate: dateFilter.startDate || undefined,
+        endDate: dateFilter.endDate || undefined,
         page,
         limit: 15,
       });
@@ -282,7 +287,7 @@ export default function OwnerBookingsPage() {
       setWaiveError(null);
       if (selectedBooking) setSelectedBooking(null);
       if (paymentHistoryBooking) setPaymentHistoryBooking(null);
-      alert("Remaining balance waived! Booking is marked as Fully Paid (kept separate from received payments).");
+      alert("Remaining balance waived! Booking is marked as Fully Settled (waived amount kept separate from received payments).");
     },
     onError: (err: any) => {
       setWaiveError(err?.response?.data?.message || err?.message || "Failed to waive remaining balance.");
@@ -429,9 +434,9 @@ export default function OwnerBookingsPage() {
       {/* 2. SEARCH & FILTER ROW (Directly on cream canvas)              */}
       {/* ============================================================== */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-        <div className="flex flex-1 flex-col sm:flex-row sm:items-center gap-2.5">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
           {/* Search Input */}
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:w-64 md:w-72">
             <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#7a7368]" />
             <input
               type="text"
@@ -444,6 +449,16 @@ export default function OwnerBookingsPage() {
               className="w-full rounded-lg border border-[#d6cec3] bg-white/70 py-2 pl-9 pr-3 text-xs text-[#1f2421] placeholder-[#7a7368] focus:border-[#1e382b] focus:ring-1 focus:ring-[#1e382b]/30 focus:outline-none transition"
             />
           </div>
+
+          <DateRangeFilter
+            value={dateFilter}
+            onChange={(next) => {
+              setDateFilter(next);
+              setPage(1);
+            }}
+            placeholder="Calendar"
+            align="left"
+          />
         </div>
 
         {/* Filter Tabs / Pills */}
@@ -480,11 +495,13 @@ export default function OwnerBookingsPage() {
           ) : data?.bookings && data.bookings.length > 0 ? (
             data.bookings.map((b) => {
               const isNight = b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]");
-              const tot = Number(b.totalAmount || 0);
-              const adv = Number(b.advanceAmount || 0);
-              const rem = Number(b.remainingAmount || 0);
-              const isFullyPaid = rem <= 0 && tot > 0;
-              const isPartiallyPaid = adv > 0 && rem > 0;
+              const fin = computeBookingFinancials(b);
+              const tot = fin.totalBooking;
+              const adv = fin.paid;
+              const waived = fin.waived;
+              const rem = fin.remaining;
+              const paymentStatus = fin.paymentStatus;
+              const isSettledOrPaid = paymentStatus === "Fully Paid" || paymentStatus === "Fully Settled";
 
               return (
                 <div key={b.id} className="p-4 space-y-3">
@@ -493,18 +510,23 @@ export default function OwnerBookingsPage() {
                       {b.bookingNumber}
                     </span>
                     <div className="flex items-center gap-2">
-                      {/* Payment Status Pill */}
+                      {/* Standardized Payment Status Pill */}
                       {b.status === "BLOCKED" ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700">
                           <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
                           Blocked
                         </span>
-                      ) : isFullyPaid ? (
+                      ) : paymentStatus === "Fully Paid" ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[10px] font-semibold text-[#1e382b]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
                           Fully Paid
                         </span>
-                      ) : isPartiallyPaid ? (
+                      ) : paymentStatus === "Fully Settled" ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-semibold text-amber-900">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
+                          Fully Settled
+                        </span>
+                      ) : paymentStatus === "Partially Paid" ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[10px] font-semibold text-[#8a5d12]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" />
                           Partially Paid
@@ -556,17 +578,23 @@ export default function OwnerBookingsPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-white/60 p-2 text-center text-xs border border-[#e5ded4]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-white/60 p-2 text-center text-xs border border-[#e5ded4]">
                     <div>
-                      <span className="text-[10px] text-[#7a6f60] font-medium">Total</span>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Total Booking</span>
                       <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
                         {b.status === "BLOCKED" ? "—" : `PKR ${tot.toLocaleString()}`}
                       </p>
                     </div>
                     <div>
-                      <span className="text-[10px] text-[#7a6f60] font-medium">Paid</span>
-                      <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Total Paid</span>
+                      <p className="font-semibold text-emerald-800 text-xs mt-0.5">
                         {b.status === "BLOCKED" ? "—" : `PKR ${adv.toLocaleString()}`}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Waived Amount</span>
+                      <p className="font-semibold text-amber-800 text-xs mt-0.5">
+                        {b.status === "BLOCKED" ? "—" : `PKR ${waived.toLocaleString()}`}
                       </p>
                     </div>
                     <div>
@@ -574,11 +602,6 @@ export default function OwnerBookingsPage() {
                       <p className="font-semibold text-[#c28e36] text-xs mt-0.5">
                         {b.status === "BLOCKED" ? "—" : `PKR ${rem.toLocaleString()}`}
                       </p>
-                      {Number(b.waivedAmount || 0) > 0 && (
-                        <p className="text-[9px] text-amber-700 font-semibold mt-0.5">
-                          Waived: {Number(b.waivedAmount).toLocaleString()}
-                        </p>
-                      )}
                     </div>
                   </div>
 
@@ -599,11 +622,11 @@ export default function OwnerBookingsPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#e5ded4]/60">
                       <button
                         onClick={() => handleOpenReceivePayment(b)}
-                        disabled={isFullyPaid || b.status === "CANCELLED"}
+                        disabled={isSettledOrPaid || b.status === "CANCELLED"}
                         className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-[#eaf5ef] hover:bg-[#d6ede0] text-xs font-semibold text-[#1e382b] transition cursor-pointer disabled:opacity-40"
                       >
                         <CreditCard className="h-3.5 w-3.5" />
-                        <span>{isFullyPaid ? "Paid in Full" : "Receive Pay"}</span>
+                        <span>{isSettledOrPaid ? paymentStatus : "Receive Pay"}</span>
                       </button>
 
                       {rem > 0 && b.status !== "CANCELLED" && (
@@ -658,23 +681,24 @@ export default function OwnerBookingsPage() {
           <table className="w-full text-left text-xs text-[#1f2421]">
             <thead className="bg-[#faf7f2] text-[10px] xl:text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4] select-none">
               <tr>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Booking #</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Hall</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Customer</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Session</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Event Date</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Status</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Total (PKR)</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Advance</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold">Remaining</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold text-center">Payment Status</th>
-                <th className="px-2.5 xl:px-3.5 py-3 font-bold text-center">Actions</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Booking #</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Hall</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Customer</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Session</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Event Date</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Status</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Total Booking</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Total Paid</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Waived Amount</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold">Remaining Balance</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold text-center">Payment Status</th>
+                <th className="px-2.5 xl:px-3 py-3 font-bold text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#e5ded4]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={11} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
+                  <td colSpan={12} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
                     <div className="flex justify-center">
                       <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent" />
                     </div>
@@ -683,43 +707,44 @@ export default function OwnerBookingsPage() {
               ) : data?.bookings && data.bookings.length > 0 ? (
                 data.bookings.map((b, idx) => {
                   const isNight = b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]");
-                  const tot = Number(b.totalAmount || 0);
-                  const adv = Number(b.advanceAmount || 0);
-                  const rem = Number(b.remainingAmount || 0);
-                  const isFullyPaid = rem <= 0 && tot > 0;
-                  const isPartiallyPaid = adv > 0 && rem > 0;
+                  const fin = computeBookingFinancials(b);
+                  const tot = fin.totalBooking;
+                  const adv = fin.paid;
+                  const waived = fin.waived;
+                  const rem = fin.remaining;
+                  const paymentStatus = fin.paymentStatus;
                   const openUpward = idx > 1 && idx >= data.bookings.length - 2;
 
                   return (
                     <tr key={b.id} className="hover:bg-[#ebe3d7]/20 transition relative">
                       {/* Booking # */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-mono font-bold text-[#1f2421] whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3 py-3.5 font-mono font-bold text-[#1f2421] whitespace-nowrap">
                         {b.bookingNumber}
                       </td>
 
                       {/* Hall */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#1f2421] leading-tight max-w-[110px] truncate">
+                      <td className="px-2.5 xl:px-3 py-3.5 font-semibold text-[#1f2421] leading-tight max-w-[110px] truncate">
                         {b.hall?.name || hallDisplayName}
                       </td>
 
                       {/* Customer */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5">
+                      <td className="px-2.5 xl:px-3 py-3.5">
                         <div className="font-semibold text-[#1f2421]">{b.customerName}</div>
                         <div className="text-[11px] text-[#7a6f60] font-mono">{b.customerPhone}</div>
                       </td>
 
                       {/* Session */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-medium text-[#1f2421] whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3 py-3.5 font-medium text-[#1f2421] whitespace-nowrap">
                         {isNight ? "☾ Night" : "☼ Day"}
                       </td>
 
                       {/* Event Date */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-mono text-[#1f2421] whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3 py-3.5 font-mono text-[#1f2421] whitespace-nowrap">
                         {b.eventDate}
                       </td>
 
                       {/* Status */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 whitespace-nowrap">
+                      <td className="px-2.5 xl:px-3 py-3.5 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold">
                           {b.status === "CONFIRMED" ? (
                             <>
@@ -745,55 +770,52 @@ export default function OwnerBookingsPage() {
                         </span>
                       </td>
 
-                      {/* Total */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#1f2421] whitespace-nowrap">
+                      {/* Total Booking */}
+                      <td className="px-2.5 xl:px-3 py-3.5 font-semibold text-[#1f2421] whitespace-nowrap">
                         {b.status === "BLOCKED" ? "—" : `PKR ${tot.toLocaleString()}`}
                       </td>
 
-                      {/* Advance */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#1f2421] whitespace-nowrap">
+                      {/* Total Paid */}
+                      <td className="px-2.5 xl:px-3 py-3.5 font-semibold text-emerald-800 whitespace-nowrap">
                         {b.status === "BLOCKED" ? "—" : `PKR ${adv.toLocaleString()}`}
                       </td>
 
-                      {/* Remaining */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 font-semibold text-[#c28e36] whitespace-nowrap">
+                      {/* Waived Amount */}
+                      <td className="px-2.5 xl:px-3 py-3.5 font-semibold text-amber-800 whitespace-nowrap">
                         {b.status === "BLOCKED" ? (
                           "—"
+                        ) : waived > 0 ? (
+                          <span title={b.waiveReason || "Waived Balance"}>
+                            PKR {waived.toLocaleString()}
+                          </span>
                         ) : (
-                          <div>
-                            <span>PKR {rem.toLocaleString()}</span>
-                            {Number(b.waivedAmount || 0) > 0 && (
-                              <span
-                                className="block text-[10px] font-medium text-amber-700"
-                                title={b.waiveReason || "Discount / Waived"}
-                              >
-                                Waived: PKR {Number(b.waivedAmount).toLocaleString()}
-                              </span>
-                            )}
-                          </div>
+                          <span className="text-[#7a6f60] font-normal">PKR 0</span>
                         )}
                       </td>
 
-                      {/* Payment Status Column (Clean, luxury bespoke aesthetic) */}
-                      <td className="px-2.5 xl:px-3.5 py-3.5 text-center whitespace-nowrap">
+                      {/* Remaining Balance */}
+                      <td className="px-2.5 xl:px-3 py-3.5 font-semibold text-[#c28e36] whitespace-nowrap">
+                        {b.status === "BLOCKED" ? "—" : `PKR ${rem.toLocaleString()}`}
+                      </td>
+
+                      {/* Standardized Payment Status Column */}
+                      <td className="px-2.5 xl:px-3 py-3.5 text-center whitespace-nowrap">
                         {b.status === "BLOCKED" ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
                             <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
                             Blocked
                           </span>
-                        ) : isFullyPaid ? (
-                          <div className="inline-flex flex-col items-center gap-0.5">
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
-                              Fully Paid
-                            </span>
-                            {Number(b.waivedAmount || 0) > 0 && (
-                              <span className="text-[9px] font-semibold text-amber-700">
-                                Discount Waived
-                              </span>
-                            )}
-                          </div>
-                        ) : isPartiallyPaid ? (
+                        ) : paymentStatus === "Fully Paid" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#1e382b]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#1b5e20]" />
+                            Fully Paid
+                          </span>
+                        ) : paymentStatus === "Fully Settled" ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                            <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
+                            Fully Settled
+                          </span>
+                        ) : paymentStatus === "Partially Paid" ? (
                           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#f4dfb6] bg-[#fef8ed] px-2.5 py-0.5 text-[11px] font-semibold text-[#8a5d12]">
                             <span className="h-1.5 w-1.5 rounded-full bg-[#c28e36]" />
                             Partially Paid
@@ -931,7 +953,7 @@ export default function OwnerBookingsPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={11} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
+                  <td colSpan={12} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
                     No bookings found matching your search.
                   </td>
                 </tr>
@@ -1334,13 +1356,17 @@ export default function OwnerBookingsPage() {
 
               {/* Status Banner */}
               {Number(paymentHistoryBooking.remainingAmount || 0) <= 0 ? (
-                <div className="rounded-xl bg-[#eaf5ef] border border-[#cce5d6] py-2.5 text-center text-sm font-semibold text-[#1e382b] flex items-center justify-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-[#1b5e20]" />
-                  <span>
-                    Fully Paid
-                    {Number(paymentHistoryBooking.waivedAmount || 0) > 0 ? " (Includes Waived Discount)" : ""}
-                  </span>
-                </div>
+                Number(paymentHistoryBooking.waivedAmount || 0) > 0 ? (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 py-2.5 text-center text-sm font-semibold text-amber-900 flex items-center justify-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-amber-700" />
+                    <span>Fully Settled (Payments + Waived Discount)</span>
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-[#eaf5ef] border border-[#cce5d6] py-2.5 text-center text-sm font-semibold text-[#1e382b] flex items-center justify-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-[#1b5e20]" />
+                    <span>Fully Paid</span>
+                  </div>
+                )
               ) : Number(paymentHistoryBooking.advanceAmount || 0) > 0 ? (
                 <div className="rounded-xl bg-[#fef8ed] border border-[#f4dfb6] py-2.5 text-center text-sm font-semibold text-[#8a5d12] flex items-center justify-center gap-2">
                   <Clock className="h-4 w-4 text-[#c28e36]" />

@@ -1,12 +1,20 @@
 import { prisma } from "../config/prisma.js";
-import { BookingStatus, Role, OwnerStatus } from "@prisma/client";
+import { BookingStatus, PaymentStatus, Role, OwnerStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
+import { computeBookingFinancials } from "../utils/financials.js";
 
 export class ReportService {
-  async getOverview(user: AuthPayload) {
+  async getOverview(user: AuthPayload, dateRange?: { startDate?: string; endDate?: string }) {
     const today = new Date().toISOString().slice(0, 10);
     const currentYear = new Date().getFullYear();
     const currentMonthPrefix = new Date().toISOString().slice(0, 7); // "YYYY-MM"
+    const hasDateFilter = Boolean(dateRange?.startDate || dateRange?.endDate);
+    const eventDateFilter: any = hasDateFilter
+      ? {
+          ...(dateRange?.startDate ? { gte: dateRange.startDate } : {}),
+          ...(dateRange?.endDate ? { lte: dateRange.endDate } : {}),
+        }
+      : undefined;
 
     if (user.role === Role.SUPER_ADMIN) {
       // SUPER ADMIN GLOBAL OVERVIEW
@@ -108,6 +116,11 @@ export class ReportService {
     } else {
       // HALL OWNER DASHBOARD OVERVIEW (Strictly Own Data)
       const ownerId = user.userId;
+      const baseBookingWhere: any = {
+        hall: { ownerId },
+        isDeleted: false,
+        ...(eventDateFilter ? { eventDate: eventDateFilter } : {}),
+      };
 
       const [
         myHallsCount,
@@ -118,21 +131,43 @@ export class ReportService {
         upcomingBookings,
       ] = await Promise.all([
         prisma.hall.count({ where: { ownerId } }),
-        prisma.booking.count({ where: { hall: { ownerId }, isDeleted: false } }),
-        prisma.booking.count({ where: { hall: { ownerId }, status: BookingStatus.CONFIRMED, isDeleted: false } }),
-        prisma.booking.count({ where: { hall: { ownerId }, status: BookingStatus.HOLD, isDeleted: false } }),
-        prisma.booking.count({ where: { hall: { ownerId }, eventDate: today, status: { in: ["HOLD", "CONFIRMED"] }, isDeleted: false } }),
-        prisma.booking.count({ where: { hall: { ownerId }, eventDate: { gte: today }, status: { in: ["HOLD", "CONFIRMED"] }, isDeleted: false } }),
+        prisma.booking.count({ where: baseBookingWhere }),
+        prisma.booking.count({ where: { ...baseBookingWhere, status: BookingStatus.CONFIRMED } }),
+        prisma.booking.count({ where: { ...baseBookingWhere, status: BookingStatus.HOLD } }),
+        prisma.booking.count({
+          where: {
+            hall: { ownerId },
+            eventDate: eventDateFilter || today,
+            status: { in: ["HOLD", "CONFIRMED"] },
+            isDeleted: false,
+          },
+        }),
+        prisma.booking.count({
+          where: {
+            hall: { ownerId },
+            eventDate: eventDateFilter || { gte: today },
+            status: { in: ["HOLD", "CONFIRMED"] },
+            isDeleted: false,
+          },
+        }),
       ]);
 
       const ownerBookings = await prisma.booking.findMany({
-        where: { hall: { ownerId }, status: BookingStatus.CONFIRMED, isDeleted: false },
+        where: {
+          ...baseBookingWhere,
+          status: { in: [BookingStatus.CONFIRMED, BookingStatus.HOLD] },
+        },
         select: {
           totalAmount: true,
           advanceAmount: true,
           waivedAmount: true,
           remainingAmount: true,
+          status: true,
           eventDate: true,
+          payments: {
+            where: { status: PaymentStatus.COMPLETED },
+            select: { amount: true, status: true },
+          },
         },
       });
 
@@ -144,24 +179,22 @@ export class ReportService {
       let monthlyIncome = 0;
 
       for (const b of ownerBookings) {
-        const gross = Number(b.totalAmount);
-        const waived = Number(b.waivedAmount || 0);
-        const net = Math.max(0, gross - waived);
-        totalGrossRevenue += gross;
-        totalWaived += waived;
-        totalRevenue += net;
-        advanceReceived += Number(b.advanceAmount);
-        remainingPayments += Number(b.remainingAmount);
+        const fin = computeBookingFinancials(b);
+        totalGrossRevenue += fin.totalBookingAmount;
+        totalWaived += fin.waivedAmount;
+        totalRevenue += fin.netAgreedRevenue;
+        advanceReceived += fin.totalPaid;
+        remainingPayments += fin.remainingBalance;
         if (b.eventDate.startsWith(currentMonthPrefix)) {
-          monthlyIncome += net;
+          monthlyIncome += fin.totalPaid;
         }
       }
 
-      const monthlyChart = await this.getMonthlyRevenueChart(ownerId);
+      const monthlyChart = await this.getMonthlyRevenueChart(ownerId, dateRange);
 
       const recentBookings = await prisma.booking.findMany({
-        where: { hall: { ownerId }, isDeleted: false },
-        take: 5,
+        where: baseBookingWhere,
+        take: hasDateFilter ? 10 : 5,
         orderBy: { createdAt: "desc" },
         include: { hall: { select: { name: true } } },
       });
@@ -169,11 +202,11 @@ export class ReportService {
       const upcomingEvents = await prisma.booking.findMany({
         where: {
           hall: { ownerId },
-          eventDate: { gte: today },
+          eventDate: eventDateFilter || { gte: today },
           status: { in: [BookingStatus.HOLD, BookingStatus.CONFIRMED] },
           isDeleted: false,
         },
-        take: 5,
+        take: hasDateFilter ? 15 : 5,
         orderBy: { eventDate: "asc" },
         include: { hall: { select: { name: true } } },
       });
@@ -199,38 +232,79 @@ export class ReportService {
     }
   }
 
-  private async getMonthlyRevenueChart(ownerId?: string) {
-    const months: { label: string; yearMonth: string }[] = [];
-    const now = new Date();
+  private async getMonthlyRevenueChart(
+    ownerId?: string,
+    dateRange?: { startDate?: string; endDate?: string }
+  ) {
+    const months: { label: string; displayLabel: string; yearMonth: string; isSelected: boolean }[] = [];
+    const anchorInput = dateRange?.endDate || dateRange?.startDate;
+    let anchorYear: number;
+    let anchorMonthZero: number;
+
+    if (anchorInput && /^\d{4}-\d{2}/.test(anchorInput)) {
+      const [yStr, mStr] = anchorInput.split("-");
+      anchorYear = Number(yStr);
+      anchorMonthZero = Number(mStr) - 1;
+    } else {
+      const now = new Date();
+      anchorYear = now.getFullYear();
+      anchorMonthZero = now.getMonth();
+    }
+
+    const startMonthPrefix = dateRange?.startDate ? dateRange.startDate.slice(0, 7) : null;
+    const endMonthPrefix = dateRange?.endDate ? dateRange.endDate.slice(0, 7) : startMonthPrefix;
 
     for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const label = d.toLocaleString("default", { month: "short" });
+      const d = new Date(anchorYear, anchorMonthZero - i, 1);
+      const label = d.toLocaleString("en-US", { month: "short" });
+      const shortYear = String(d.getFullYear()).slice(-2);
       const yearMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-      months.push({ label, yearMonth });
+      const isSelected = Boolean(
+        startMonthPrefix &&
+          endMonthPrefix &&
+          yearMonth >= startMonthPrefix &&
+          yearMonth <= endMonthPrefix
+      );
+      const displayLabel = d.getMonth() === 0 || isSelected || i === 0 ? `${label} '${shortYear}` : label;
+      months.push({ label, displayLabel, yearMonth, isSelected });
     }
 
-    const where: any = { status: BookingStatus.CONFIRMED, isDeleted: false };
-    if (ownerId) {
-      where.hall = { ownerId };
-    }
+    // Monthly income charts calculate ACTUAL received payments only (never waived or unpaid amounts)
+    const paymentWhere: any = {
+      status: PaymentStatus.COMPLETED,
+      booking: {
+        isDeleted: false,
+        status: { in: [BookingStatus.CONFIRMED, BookingStatus.HOLD] },
+        ...(ownerId ? { hall: { ownerId } } : {}),
+      },
+    };
 
-    const bookings = await prisma.booking.findMany({
-      where,
-      select: { eventDate: true, totalAmount: true, waivedAmount: true },
+    const payments = await prisma.payment.findMany({
+      where: paymentWhere,
+      select: {
+        bookingId: true,
+        amount: true,
+        paymentDate: true,
+      },
     });
 
     return months.map((m) => {
-      const monthBookings = bookings.filter((b) => b.eventDate.startsWith(m.yearMonth));
-      const revenue = monthBookings.reduce(
-        (acc, b) => acc + Math.max(0, Number(b.totalAmount) - Number(b.waivedAmount || 0)),
-        0
-      );
+      const monthPayments = payments.filter((p) => {
+        const pd = new Date(p.paymentDate);
+        const ym = `${pd.getFullYear()}-${String(pd.getMonth() + 1).padStart(2, "0")}`;
+        return ym === m.yearMonth;
+      });
+      const revenue = monthPayments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
+      const uniqueBookingIds = new Set(monthPayments.map((p) => p.bookingId));
       return {
-        month: m.label,
+        month: m.displayLabel,
+        shortMonth: m.label,
         yearMonth: m.yearMonth,
         revenue,
-        bookingsCount: monthBookings.length,
+        bookings: uniqueBookingIds.size,
+        bookingsCount: uniqueBookingIds.size,
+        paymentsCount: monthPayments.length,
+        isSelected: m.isSelected,
       };
     });
   }
@@ -327,18 +401,39 @@ export class ReportService {
     };
   }
 
-  async getHallIncomeReport(user: AuthPayload) {
+  async getHallIncomeReport(user: AuthPayload, dateRange?: { startDate?: string; endDate?: string }) {
     const where: any = {};
     if (user.role === Role.HALL_OWNER) {
       where.ownerId = user.userId;
+    }
+
+    const bookingWhere: any = {
+      status: { in: [BookingStatus.CONFIRMED, BookingStatus.HOLD] },
+      isDeleted: false,
+    };
+    if (dateRange?.startDate || dateRange?.endDate) {
+      bookingWhere.eventDate = {
+        ...(dateRange.startDate ? { gte: dateRange.startDate } : {}),
+        ...(dateRange.endDate ? { lte: dateRange.endDate } : {}),
+      };
     }
 
     const halls = await prisma.hall.findMany({
       where,
       include: {
         bookings: {
-          where: { status: BookingStatus.CONFIRMED, isDeleted: false },
-          select: { totalAmount: true, advanceAmount: true, waivedAmount: true, remainingAmount: true },
+          where: bookingWhere,
+          select: {
+            totalAmount: true,
+            advanceAmount: true,
+            waivedAmount: true,
+            remainingAmount: true,
+            status: true,
+            payments: {
+              where: { status: PaymentStatus.COMPLETED },
+              select: { amount: true, status: true },
+            },
+          },
         },
       },
     });
@@ -350,23 +445,23 @@ export class ReportService {
       let collected = 0;
       let pending = 0;
       for (const b of h.bookings) {
-        const gross = Number(b.totalAmount);
-        const waived = Number(b.waivedAmount || 0);
-        grossRevenue += gross;
-        totalWaived += waived;
-        revenue += Math.max(0, gross - waived);
-        collected += Number(b.advanceAmount);
-        pending += Number(b.remainingAmount);
+        const fin = computeBookingFinancials(b);
+        grossRevenue += fin.totalBookingAmount;
+        totalWaived += fin.waivedAmount;
+        revenue += fin.netAgreedRevenue;
+        collected += fin.totalPaid;
+        pending += fin.remainingBalance;
       }
       return {
         hallId: h.id,
         hallName: h.name,
         city: h.city,
         totalBookings: h.bookings.length,
-        confirmedBookings: h.bookings.length,
+        confirmedBookings: h.bookings.filter((b) => b.status === BookingStatus.CONFIRMED).length,
         grossRevenue,
         totalWaived,
         totalRevenue: revenue,
+        netAgreedRevenue: revenue,
         totalCollected: collected,
         collectedPayments: collected,
         pendingBalance: pending,

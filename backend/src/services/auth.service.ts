@@ -52,6 +52,8 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      hallId: null,
+      hallName: null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -74,6 +76,13 @@ export class AuthService {
   }> {
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
+      include: {
+        halls: {
+          take: 1,
+          orderBy: { createdAt: "asc" },
+          select: { id: true, name: true },
+        },
+      },
     });
 
     if (!user) {
@@ -137,6 +146,8 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      hallId: user.halls?.[0]?.id || null,
+      hallName: user.halls?.[0]?.name || null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -219,6 +230,13 @@ export class AuthService {
   async getMe(userId: string): Promise<UserDTO> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
+      include: {
+        halls: {
+          take: 1,
+          orderBy: { createdAt: "asc" },
+          select: { id: true, name: true },
+        },
+      },
     });
     if (!user) {
       throw new Error("User not found.");
@@ -230,6 +248,8 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      hallId: user.halls?.[0]?.id || null,
+      hallName: user.halls?.[0]?.name || null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -242,6 +262,13 @@ export class AuthService {
         ...(data.name ? { name: data.name.trim() } : {}),
         ...(data.phone !== undefined ? { phone: data.phone.trim() } : {}),
       },
+      include: {
+        halls: {
+          take: 1,
+          orderBy: { createdAt: "asc" },
+          select: { id: true, name: true },
+        },
+      },
     });
 
     return {
@@ -251,6 +278,8 @@ export class AuthService {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      hallId: user.halls?.[0]?.id || null,
+      hallName: user.halls?.[0]?.name || null,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };

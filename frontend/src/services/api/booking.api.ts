@@ -11,9 +11,13 @@ export interface Booking {
   eventType: "BARAT" | "WALIMA" | "MEHNDI" | "OTHER";
   status: "HOLD" | "CONFIRMED" | "CANCELLED" | "BLOCKED" | "EXPIRED";
   totalAmount: number;
+  totalBookingAmount?: number;
+  totalPaid?: number;
   advanceAmount: number;
   waivedAmount?: number;
   remainingAmount: number;
+  netAgreedRevenue?: number;
+  paymentStatus?: string;
   waiveReason?: string | null;
   waivedAt?: string | null;
   holdExpiresAt: string | null;
@@ -62,6 +66,8 @@ export const bookingApi = {
     status?: string;
     search?: string;
     eventDate?: string;
+    startDate?: string;
+    endDate?: string;
     page?: number;
     limit?: number;
   }) {

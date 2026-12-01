@@ -107,7 +107,7 @@ export class PaymentService {
   }
 
   async getAllPayments(
-    params: { bookingId?: string; page?: number; limit?: number },
+    params: { bookingId?: string; startDate?: string; endDate?: string; page?: number; limit?: number },
     user: AuthPayload
   ) {
     const page = Math.max(params.page || 1, 1);
@@ -123,14 +123,42 @@ export class PaymentService {
     if (params.bookingId) {
       where.bookingId = params.bookingId;
     }
+    if (params.startDate || params.endDate) {
+      const gteDate = params.startDate ? new Date(`${params.startDate}T00:00:00`) : undefined;
+      const lteDate = params.endDate ? new Date(`${params.endDate}T23:59:59.999`) : undefined;
+      where.paymentDate = {
+        ...(gteDate && !isNaN(gteDate.getTime()) ? { gte: gteDate } : {}),
+        ...(lteDate && !isNaN(lteDate.getTime()) ? { lte: lteDate } : {}),
+      };
+    }
 
-    const [total, payments] = await Promise.all([
+    const waiverWhere: any = {
+      isDeleted: false,
+      waivedAmount: { gt: 0 },
+      status: { in: [BookingStatus.CONFIRMED, BookingStatus.HOLD] },
+    };
+    if (user.role === Role.HALL_OWNER) {
+      waiverWhere.hall = { ownerId: user.userId };
+    }
+    if (params.bookingId) {
+      waiverWhere.id = params.bookingId;
+    }
+    if (params.startDate || params.endDate) {
+      const gteDate = params.startDate ? new Date(`${params.startDate}T00:00:00`) : undefined;
+      const lteDate = params.endDate ? new Date(`${params.endDate}T23:59:59.999`) : undefined;
+      waiverWhere.waivedAt = {
+        ...(gteDate && !isNaN(gteDate.getTime()) ? { gte: gteDate } : {}),
+        ...(lteDate && !isNaN(lteDate.getTime()) ? { lte: lteDate } : {}),
+      };
+    }
+
+    const [total, rawPayments, completedAgg, waiverBookings] = await Promise.all([
       prisma.payment.count({ where }),
       prisma.payment.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ paymentDate: "desc" }, { createdAt: "desc" }],
         include: {
           booking: {
             select: {
@@ -152,10 +180,62 @@ export class PaymentService {
           },
         },
       }),
+      prisma.payment.aggregate({
+        where: { ...where, status: PaymentStatus.COMPLETED },
+        _sum: { amount: true },
+      }),
+      prisma.booking.findMany({
+        where: waiverWhere,
+        orderBy: [{ waivedAt: "desc" }, { updatedAt: "desc" }],
+        include: {
+          hall: {
+            select: {
+              id: true,
+              name: true,
+              city: true,
+              owner: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
     ]);
+
+    const payments = rawPayments.map((p) => ({
+      ...p,
+      receiptNumber: `REC-${p.id.slice(0, 8).toUpperCase()}`,
+      paymentMethod: p.method,
+      reference: p.transactionReference,
+    }));
+
+    const waivers = waiverBookings.map((wb) => ({
+      id: `waiver-${wb.id}`,
+      bookingId: wb.id,
+      bookingNumber: wb.bookingNumber,
+      customerName: wb.customerName,
+      customerPhone: wb.customerPhone,
+      eventDate: wb.eventDate,
+      hallName: wb.hall?.name || "Hall",
+      ownerName: wb.hall?.owner?.name || "Hall Owner",
+      amount: Number(wb.waivedAmount || 0),
+      reason: wb.waiveReason || "Customer Discount",
+      waivedAt: wb.waivedAt || wb.updatedAt,
+      totalBookingAmount: Number(wb.totalAmount || 0),
+      totalPaid: Number(wb.advanceAmount || 0),
+      remainingAmount: Number(wb.remainingAmount || 0),
+    }));
+
+    const totalCashReceived = Number(completedAgg._sum.amount || 0);
+    const totalWaivedAmount = waivers.reduce((acc, w) => acc + w.amount, 0);
 
     return {
       payments,
+      waivers,
+      totals: {
+        totalCashReceived,
+        totalWaivedAmount,
+        paymentsCount: total,
+        waiversCount: waivers.length,
+      },
       pagination: {
         total,
         page,

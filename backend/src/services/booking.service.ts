@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { BookingStatus, EventType, Role, PaymentMethod, PaymentStatus, Prisma, HallStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
+import { computeBookingFinancials } from "../utils/financials.js";
 
 export class BookingService {
   /**
@@ -231,7 +232,17 @@ export class BookingService {
       },
     });
 
-    return booking;
+    const fin = computeBookingFinancials(booking);
+    return {
+      ...booking,
+      totalBookingAmount: fin.totalBookingAmount,
+      totalPaid: fin.totalPaid,
+      advanceAmount: fin.totalPaid,
+      waivedAmount: fin.waivedAmount,
+      remainingAmount: fin.remainingBalance,
+      netAgreedRevenue: fin.netAgreedRevenue,
+      paymentStatus: fin.paymentStatus,
+    };
   }
 
   async getAllBookings(
@@ -241,6 +252,8 @@ export class BookingService {
       status?: BookingStatus;
       search?: string;
       eventDate?: string;
+      startDate?: string;
+      endDate?: string;
       page?: number;
       limit?: number;
     },
@@ -273,6 +286,11 @@ export class BookingService {
 
     if (params.eventDate) {
       where.eventDate = params.eventDate;
+    } else if (params.startDate || params.endDate) {
+      where.eventDate = {
+        ...(params.startDate ? { gte: params.startDate } : {}),
+        ...(params.endDate ? { lte: params.endDate } : {}),
+      };
     }
 
     if (params.search) {
@@ -297,6 +315,11 @@ export class BookingService {
       }
       if (params.eventDate) {
         blockedWhere.date = params.eventDate;
+      } else if (params.startDate || params.endDate) {
+        blockedWhere.date = {
+          ...(params.startDate ? { gte: params.startDate } : {}),
+          ...(params.endDate ? { lte: params.endDate } : {}),
+        };
       }
       if (params.search) {
         const q = params.search.trim();
@@ -409,6 +432,11 @@ export class BookingService {
       }
       if (params.eventDate) {
         blockedWhere.date = params.eventDate;
+      } else if (params.startDate || params.endDate) {
+        blockedWhere.date = {
+          ...(params.startDate ? { gte: params.startDate } : {}),
+          ...(params.endDate ? { lte: params.endDate } : {}),
+        };
       }
       if (params.search) {
         const q = params.search.trim();
@@ -468,7 +496,23 @@ export class BookingService {
         };
       });
 
-      const combined = [...bookings, ...mappedBlocked].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const enrichedBookings = bookings.map((b) => {
+        const fin = computeBookingFinancials(b);
+        return {
+          ...b,
+          totalBookingAmount: fin.totalBookingAmount,
+          totalPaid: fin.totalPaid,
+          advanceAmount: fin.totalPaid,
+          waivedAmount: fin.waivedAmount,
+          remainingAmount: fin.remainingBalance,
+          netAgreedRevenue: fin.netAgreedRevenue,
+          paymentStatus: fin.paymentStatus,
+        };
+      });
+
+      const combined = [...enrichedBookings, ...mappedBlocked].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
       const totalCombined = total + blockedDates.length;
 
       return {
@@ -482,8 +526,22 @@ export class BookingService {
       };
     }
 
+    const enrichedBookings = bookings.map((b) => {
+      const fin = computeBookingFinancials(b);
+      return {
+        ...b,
+        totalBookingAmount: fin.totalBookingAmount,
+        totalPaid: fin.totalPaid,
+        advanceAmount: fin.totalPaid,
+        waivedAmount: fin.waivedAmount,
+        remainingAmount: fin.remainingBalance,
+        netAgreedRevenue: fin.netAgreedRevenue,
+        paymentStatus: fin.paymentStatus,
+      };
+    });
+
     return {
-      bookings,
+      bookings: enrichedBookings,
       pagination: {
         total,
         page,
@@ -521,7 +579,17 @@ export class BookingService {
       throw new Error("Access denied: You do not own the hall for this booking.");
     }
 
-    return booking;
+    const fin = computeBookingFinancials(booking);
+    return {
+      ...booking,
+      totalBookingAmount: fin.totalBookingAmount,
+      totalPaid: fin.totalPaid,
+      advanceAmount: fin.totalPaid,
+      waivedAmount: fin.waivedAmount,
+      remainingAmount: fin.remainingBalance,
+      netAgreedRevenue: fin.netAgreedRevenue,
+      paymentStatus: fin.paymentStatus,
+    };
   }
 
   async confirmBooking(

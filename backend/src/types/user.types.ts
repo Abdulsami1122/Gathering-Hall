@@ -9,6 +9,8 @@ export interface UserDTO {
   phone: string | null;
   role: Role;
   status: OwnerStatus;
+  hallId?: string | null;
+  hallName?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
