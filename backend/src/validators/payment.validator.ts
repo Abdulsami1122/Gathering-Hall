@@ -15,3 +15,21 @@ export const waiveRemainingSchema = z.object({
   amount: z.coerce.number().positive("Waive amount must be greater than zero").optional(),
   reason: z.string().trim().min(2, "Waive reason is required (e.g., Customer Discount)"),
 });
+
+export const createRefundSchema = z.object({
+  bookingId: z.string().uuid("Valid Booking ID is required"),
+  amount: z.coerce.number().positive("Refund amount must be greater than zero"),
+  method: z
+    .enum(["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CHEQUE", "ONLINE", "CARD", "OTHER"])
+    .default("CASH"),
+  refundDate: z.string().optional().nullable(),
+  referenceNumber: z.string().optional().nullable(),
+  reason: z.string().trim().min(2, "Refund / cancellation reason is required"),
+  status: z.enum(["PENDING", "COMPLETED"]).default("COMPLETED"),
+  notes: z.string().optional().nullable(),
+});
+
+export const completeRefundSchema = z.object({
+  refundDate: z.string().optional().nullable(),
+  referenceNumber: z.string().optional().nullable(),
+});

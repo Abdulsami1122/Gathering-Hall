@@ -3,14 +3,34 @@ import { hashPassword, comparePassword } from "../utils/password.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
 import { Role, OwnerStatus } from "@prisma/client";
 import { UserDTO, AuthPayload } from "../types/user.types.js";
+import { ALL_STAFF_PERMISSIONS } from "../utils/permissions.js";
+import {
+  ensureStaffSchema,
+  getUserStaffMeta,
+  resolveEffectiveRoleAndPerms,
+} from "../utils/staffSchema.js";
 
 export class AuthService {
+  private async getHallContext(userId: string, isStaff: boolean, ownerId?: string | null) {
+    const targetOwnerId = isStaff && ownerId ? ownerId : userId;
+    const hall = await prisma.hall.findFirst({
+      where: { ownerId: targetOwnerId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true },
+    });
+    return {
+      hallId: hall?.id || null,
+      hallName: hall?.name || null,
+    };
+  }
+
   async register(data: {
     name: string;
     email: string;
     phone: string;
     password: string;
   }): Promise<{ user: UserDTO; message: string }> {
+    await ensureStaffSchema();
     const existing = await prisma.user.findFirst({
       where: {
         OR: [{ email: data.email.toLowerCase().trim() }, { phone: data.phone.trim() }],
@@ -50,8 +70,12 @@ export class AuthService {
       name: user.name,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      role: "HALL_OWNER",
       status: user.status,
+      isStaff: false,
+      ownerId: null,
+      permissions: ALL_STAFF_PERMISSIONS,
+      isActive: true,
       hallId: null,
       hallName: null,
       createdAt: user.createdAt,
@@ -74,15 +98,9 @@ export class AuthService {
     accessToken: string;
     refreshToken: string;
   }> {
+    await ensureStaffSchema();
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase().trim() },
-      include: {
-        halls: {
-          take: 1,
-          orderBy: { createdAt: "asc" },
-          select: { id: true, name: true },
-        },
-      },
     });
 
     if (!user) {
@@ -94,8 +112,28 @@ export class AuthService {
       throw new Error("Invalid email or password.");
     }
 
-    // Role & Status Checks
-    if (user.role === Role.HALL_OWNER) {
+    const meta = await getUserStaffMeta(user.id);
+    if (!meta) {
+      throw new Error("Invalid email or password.");
+    }
+
+    const resolved = resolveEffectiveRoleAndPerms(meta);
+
+    if (resolved.effectiveRole === "STAFF") {
+      if (!meta.isActive) {
+        throw new Error("Your staff account has been deactivated by the hall owner. Contact your owner.");
+      }
+      if (!resolved.ownerId) {
+        throw new Error("Staff account is missing an assigned hall owner.");
+      }
+      const parentOwner = await prisma.user.findUnique({
+        where: { id: resolved.ownerId },
+        select: { status: true },
+      });
+      if (!parentOwner || parentOwner.status !== OwnerStatus.APPROVED) {
+        throw new Error("Your hall owner's account is currently inactive or pending approval.");
+      }
+    } else if (user.role === Role.HALL_OWNER) {
       if (user.status === OwnerStatus.PENDING) {
         throw new Error("Your account is currently PENDING Super Admin approval. Please contact support.");
       }
@@ -110,9 +148,12 @@ export class AuthService {
     const authPayload: AuthPayload = {
       userId: user.id,
       email: user.email,
-      role: user.role,
+      role: resolved.effectiveRole,
       name: user.name,
       status: user.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
     };
 
     const accessToken = signAccessToken(authPayload);
@@ -135,19 +176,25 @@ export class AuthService {
         userId: user.id,
         action: "USER_LOGIN",
         ipAddress: ipAddress || null,
-        details: { role: user.role, email: user.email },
+        details: { role: resolved.effectiveRole, email: user.email, isStaff: meta.isStaff },
       },
     });
+
+    const hallCtx = await this.getHallContext(user.id, meta.isStaff, resolved.ownerId);
 
     const userDto: UserDTO = {
       id: user.id,
       name: user.name,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      role: resolved.effectiveRole,
       status: user.status,
-      hallId: user.halls?.[0]?.id || null,
-      hallName: user.halls?.[0]?.name || null,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
+      isActive: meta.isActive,
+      hallId: hallCtx.hallId,
+      hallName: hallCtx.hallName,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -156,6 +203,7 @@ export class AuthService {
   }
 
   async refreshToken(oldRefreshToken: string): Promise<{ accessToken: string; refreshToken: string }> {
+    await ensureStaffSchema();
     let decoded: { userId: string };
     try {
       decoded = verifyRefreshToken(oldRefreshToken);
@@ -176,7 +224,23 @@ export class AuthService {
     }
 
     const user = savedToken.user;
-    if (user.role === Role.HALL_OWNER && user.status !== OwnerStatus.APPROVED) {
+    const meta = await getUserStaffMeta(user.id);
+    if (!meta) {
+      throw new Error("Account no longer exists.");
+    }
+    const resolved = resolveEffectiveRoleAndPerms(meta);
+
+    if (resolved.effectiveRole === "STAFF") {
+      if (!meta.isActive) {
+        throw new Error("Staff account is inactive.");
+      }
+      const parentOwner = resolved.ownerId
+        ? await prisma.user.findUnique({ where: { id: resolved.ownerId }, select: { status: true } })
+        : null;
+      if (!parentOwner || parentOwner.status !== OwnerStatus.APPROVED) {
+        throw new Error("Hall owner account is no longer active or approved.");
+      }
+    } else if (user.role === Role.HALL_OWNER && user.status !== OwnerStatus.APPROVED) {
       throw new Error("Account is no longer active or approved.");
     }
 
@@ -186,9 +250,12 @@ export class AuthService {
     const authPayload: AuthPayload = {
       userId: user.id,
       email: user.email,
-      role: user.role,
+      role: resolved.effectiveRole,
       name: user.name,
       status: user.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
     };
 
     const newAccessToken = signAccessToken(authPayload);
@@ -228,61 +295,41 @@ export class AuthService {
   }
 
   async getMe(userId: string): Promise<UserDTO> {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: {
-        halls: {
-          take: 1,
-          orderBy: { createdAt: "asc" },
-          select: { id: true, name: true },
-        },
-      },
-    });
-    if (!user) {
+    const meta = await getUserStaffMeta(userId);
+    if (!meta) {
       throw new Error("User not found.");
     }
+    const resolved = resolveEffectiveRoleAndPerms(meta);
+    const hallCtx = await this.getHallContext(meta.id, meta.isStaff, resolved.ownerId);
+
     return {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      status: user.status,
-      hallId: user.halls?.[0]?.id || null,
-      hallName: user.halls?.[0]?.name || null,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
+      id: meta.id,
+      name: meta.name,
+      email: meta.email,
+      phone: meta.phone,
+      role: resolved.effectiveRole,
+      status: meta.status,
+      isStaff: meta.isStaff,
+      ownerId: resolved.ownerId,
+      permissions: resolved.effectivePermissions,
+      isActive: meta.isActive,
+      hallId: hallCtx.hallId,
+      hallName: hallCtx.hallName,
+      createdAt: meta.createdAt,
+      updatedAt: meta.updatedAt,
     };
   }
 
   async updateProfile(userId: string, data: { name?: string; phone?: string }): Promise<UserDTO> {
-    const user = await prisma.user.update({
+    await prisma.user.update({
       where: { id: userId },
       data: {
         ...(data.name ? { name: data.name.trim() } : {}),
         ...(data.phone !== undefined ? { phone: data.phone.trim() } : {}),
       },
-      include: {
-        halls: {
-          take: 1,
-          orderBy: { createdAt: "asc" },
-          select: { id: true, name: true },
-        },
-      },
     });
 
-    return {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      phone: user.phone,
-      role: user.role,
-      status: user.status,
-      hallId: user.halls?.[0]?.id || null,
-      hallName: user.halls?.[0]?.name || null,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
-    };
+    return this.getMe(userId);
   }
 }
 

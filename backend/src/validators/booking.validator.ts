@@ -23,10 +23,17 @@ export const createBookingSchema = z.object({
 });
 
 export const updateBookingSchema = z.object({
-  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Event date must be YYYY-MM-DD").optional(),
+  session: z.enum(["DAY", "NIGHT"]).optional(),
   eventType: z.nativeEnum(EventType).optional(),
-  totalAmount: z.coerce.number().positive().optional(),
+  totalAmount: z.coerce.number().positive("Total booking amount must be greater than zero").optional(),
+  customerName: z.string().trim().min(2, "Customer name must be at least 2 characters").optional(),
+  customerPhone: z.string().trim().min(7, "Customer phone must be at least 7 characters").optional(),
+  customerEmail: z.string().email("Invalid customer email").optional().nullable().or(z.literal("")),
+  customerAddress: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  confirmFinancialChange: z.boolean().optional(),
+  confirmFullyPaidEdit: z.boolean().optional(),
 });
 
 export const confirmBookingSchema = z.object({
@@ -36,6 +43,25 @@ export const confirmBookingSchema = z.object({
 
 export const extendHoldSchema = z.object({
   additionalHours: z.coerce.number().int().positive().max(72).default(24),
+});
+
+export const cancelBookingSchema = z.object({
+  reason: z.string().trim().min(2, "Cancellation reason is required"),
+  confirmed: z.boolean().refine((v) => v === true, {
+    message: "Owner confirmation is required before cancelling a booking",
+  }),
+  refund: z
+    .object({
+      amount: z.coerce.number().min(0, "Refund amount cannot be negative").default(0),
+      method: z
+        .enum(["CASH", "BANK_TRANSFER", "JAZZCASH", "EASYPAISA", "CHEQUE", "ONLINE", "CARD", "OTHER"])
+        .default("CASH"),
+      refundDate: z.string().optional().nullable(),
+      referenceNumber: z.string().optional().nullable(),
+      status: z.enum(["PENDING", "COMPLETED"]).default("COMPLETED"),
+      notes: z.string().optional().nullable(),
+    })
+    .optional(),
 });
 
 export const blockDateSchema = z.object({

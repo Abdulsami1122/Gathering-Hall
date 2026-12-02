@@ -205,101 +205,96 @@ body[data-scroll-locked="true"] main {
     display: none !important;
   }
 
+  /* Disable animations and transforms so print flow never clips or offsets */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+
+  html,
   body {
     background: #ffffff !important;
     color: #111827 !important;
     font-size: 11pt;
     margin: 0 !important;
     padding: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     overflow: visible !important;
+    position: static !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
 
-  html,
-  body,
+  /* Reset dashboard shell, Next containers, scroll locks, and modal containers */
+  body > div,
   main,
   #__next,
   body[data-scroll-locked="true"],
-  body[data-scroll-locked="true"] main {
+  body[data-scroll-locked="true"] main,
+  [role="dialog"],
+  [role="dialog"] > div {
+    position: static !important;
+    display: block !important;
     overflow: visible !important;
     height: auto !important;
     max-height: none !important;
     min-height: 0 !important;
-    position: static !important;
-    background: #ffffff !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: none !important;
   }
 
-  /* When printing an active modal, hide background elements inside main */
-  body:has([role="dialog"]) main > *:not([role="dialog"]) {
+  /* When a printable container is active, hide every branch outside it (keeping its ancestors intact) */
+  body:has(.printable-area, #printable-customer-ledger, #printable-area)
+    *:not(.printable-area):not(#printable-customer-ledger):not(#printable-area):not(.printable-area *):not(#printable-customer-ledger *):not(#printable-area *):not(:has(.printable-area, #printable-customer-ledger, #printable-area)) {
     display: none !important;
   }
 
-  /* Reset modal dialog overlay containers so they do not block or darken printing */
-  [role="dialog"] {
+  /* Unwrap ancestor containers of the active printable area so multi-page content flows cleanly */
+  body:has(.printable-area, #printable-customer-ledger, #printable-area)
+    *:has(.printable-area, #printable-customer-ledger, #printable-area) {
     position: static !important;
-    background: transparent !important;
-    backdrop-filter: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    overflow: visible !important;
     display: block !important;
-    box-shadow: none !important;
-    border: none !important;
-  }
-
-  [role="dialog"] > div {
-    max-height: none !important;
     overflow: visible !important;
-    box-shadow: none !important;
-    border: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    background: transparent !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    border: none !important;
   }
 
-  /* Isolate printable areas (.printable-area, #printable-customer-ledger, #printable-area) */
-  body:has(.printable-area) *,
-  body:has(#printable-customer-ledger) *,
-  body:has(#printable-area) * {
-    visibility: hidden;
-  }
-
-  .printable-area,
-  .printable-area *,
-  #printable-customer-ledger,
-  #printable-customer-ledger *,
-  #printable-area,
-  #printable-area * {
-    visibility: visible !important;
-  }
-
+  /* Render the printable container itself in normal document flow */
   .printable-area,
   #printable-customer-ledger,
   #printable-area {
-    position: absolute !important;
-    left: 0 !important;
-    top: 0 !important;
+    position: static !important;
+    display: block !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
     margin: 0 !important;
-    padding: 16px !important;
-    display: block !important;
     background: #ffffff !important;
     box-shadow: none !important;
     box-sizing: border-box !important;
-  }
-
-  /* Fallback: when no isolated container exists */
-  body:not(:has(.printable-area)):not(:has(#printable-customer-ledger)):not(:has(#printable-area)) * {
-    visibility: visible;
-  }
-  body:not(:has(.printable-area)):not(:has(#printable-customer-ledger)):not(:has(#printable-area)) main {
-    width: 100% !important;
-    margin: 0 !important;
-    padding: 0 !important;
   }
 
   @page {

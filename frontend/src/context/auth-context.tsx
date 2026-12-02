@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { authApi, User } from "@/services/api/auth.api";
+import { StaffPermission, userHasPermission } from "@/lib/permissions";
 
 export interface BrandSettings {
   hallName: string;
@@ -70,6 +71,7 @@ interface AuthContextType {
   login: (credentials: { email: string; password: string }) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  hasPermission: (required: StaffPermission | StaffPermission[]) => boolean;
   brandSettings: BrandSettings;
   updateBrandSettings: (settings: Partial<BrandSettings>) => void;
   sessionSettings: SessionSettings;
@@ -83,29 +85,37 @@ function getScopedKey(base: string, userId?: string | null) {
   return userId ? `${base}_${userId}` : base;
 }
 
+function getEffectiveScopeId(user?: User | null): string | null {
+  if (!user) return null;
+  if (user.role === "STAFF" && user.ownerId) return user.ownerId;
+  return user.id;
+}
+
 function readBrandForUser(user?: User | null): BrandSettings {
   let base: BrandSettings = { ...DEFAULT_BRAND };
-  if (typeof window !== "undefined" && user?.id) {
+  const scopeId = getEffectiveScopeId(user);
+  if (typeof window !== "undefined" && scopeId) {
     try {
-      const stored = localStorage.getItem(getScopedKey("owner_brand_settings", user.id));
+      const stored = localStorage.getItem(getScopedKey("owner_brand_settings", scopeId));
       if (stored) {
         base = { ...base, ...JSON.parse(stored) };
       }
     } catch {}
   }
-  // Backend hall name always wins over cached localStorage for the authenticated owner
+  // Backend hall name always wins over cached localStorage for the authenticated owner/staff
   if (user?.hallName) {
     base.hallName = user.hallName;
-  } else if (user && user.role === "HALL_OWNER" && !user.hallName) {
+  } else if (user && (user.role === "HALL_OWNER" || user.role === "STAFF") && !user.hallName) {
     base.hallName = DEFAULT_BRAND.hallName;
   }
   return base;
 }
 
 function readSessionsForUser(user?: User | null): SessionSettings {
-  if (typeof window !== "undefined" && user?.id) {
+  const scopeId = getEffectiveScopeId(user);
+  if (typeof window !== "undefined" && scopeId) {
     try {
-      const stored = localStorage.getItem(getScopedKey("owner_session_settings", user.id));
+      const stored = localStorage.getItem(getScopedKey("owner_session_settings", scopeId));
       if (stored) {
         return { ...DEFAULT_SESSION_SETTINGS, ...JSON.parse(stored) };
       }
@@ -143,10 +153,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setBrandSettings(nextBrand);
     setSessionSettings(nextSessions);
 
-    if (typeof window !== "undefined") {
+    const scopeId = getEffectiveScopeId(targetUser);
+    if (typeof window !== "undefined" && scopeId) {
       try {
         localStorage.setItem(
-          getScopedKey("owner_brand_settings", targetUser.id),
+          getScopedKey("owner_brand_settings", scopeId),
           JSON.stringify(nextBrand)
         );
       } catch {}
@@ -157,10 +168,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (newSettings: Partial<SessionSettings>) => {
       setSessionSettings((prev) => {
         const updated = { ...prev, ...newSettings };
-        if (typeof window !== "undefined" && user?.id) {
+        const scopeId = getEffectiveScopeId(user);
+        if (typeof window !== "undefined" && scopeId) {
           try {
             localStorage.setItem(
-              getScopedKey("owner_session_settings", user.id),
+              getScopedKey("owner_session_settings", scopeId),
               JSON.stringify(updated)
             );
             window.dispatchEvent(new CustomEvent("owner_session_settings_updated", { detail: updated }));
@@ -169,7 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return updated;
       });
     },
-    [user?.id]
+    [user]
   );
 
   useEffect(() => {
@@ -192,10 +204,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (newSettings: Partial<BrandSettings>) => {
       setBrandSettings((prev) => {
         const updated = { ...prev, ...newSettings };
-        if (typeof window !== "undefined" && user?.id) {
+        const scopeId = getEffectiveScopeId(user);
+        if (typeof window !== "undefined" && scopeId) {
           try {
             localStorage.setItem(
-              getScopedKey("owner_brand_settings", user.id),
+              getScopedKey("owner_brand_settings", scopeId),
               JSON.stringify(updated)
             );
           } catch {}
@@ -203,7 +216,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return updated;
       });
     },
-    [user?.id]
+    [user]
   );
 
   const updateProfile = useCallback(async (data: { name?: string; phone?: string }) => {
@@ -274,6 +287,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push("/login");
   };
 
+  const hasPermission = useCallback(
+    (required: StaffPermission | StaffPermission[]) => userHasPermission(user, required),
+    [user]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -282,6 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         login,
         logout,
         refreshUser,
+        hasPermission,
         brandSettings,
         updateBrandSettings,
         sessionSettings,

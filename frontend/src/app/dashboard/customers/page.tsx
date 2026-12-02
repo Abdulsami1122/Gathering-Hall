@@ -6,6 +6,8 @@ import { customerApi, Customer, CustomerLedger } from "@/services/api/customer.a
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { computeAccountStatus, computeBookingFinancials } from "@/lib/financials";
 import { useAuth } from "@/context/auth-context";
+import { PermissionGuard } from "@/components/auth/permission-guard";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import { format, parseISO } from "date-fns";
 import {
   FileText,
@@ -24,7 +26,18 @@ import {
 } from "lucide-react";
 
 export default function OwnerCustomersPage() {
-  const { user, brandSettings } = useAuth();
+  const { user, brandSettings, hasPermission } = useAuth();
+  const canViewCustomers = hasPermission([
+    STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+    STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+    STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+  ]);
+  const canDeleteCustomers = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
+  const canPrintStatements = hasPermission([
+    STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+    STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+    STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+  ]);
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
@@ -48,6 +61,7 @@ export default function OwnerCustomersPage() {
         pagination: { total: number; page: number; totalPages: number };
       };
     },
+    enabled: canViewCustomers,
   });
 
   const invalidateAllCustomerRelated = () => {
@@ -115,6 +129,8 @@ export default function OwnerCustomersPage() {
     data?.customers?.reduce((acc, c) => acc + (c.totalPaid ?? c.totalAdvancePaid ?? 0), 0) || 0;
   const totalWaivedAgg =
     data?.customers?.reduce((acc, c) => acc + (c.totalWaived || 0), 0) || 0;
+  const totalRefundedAgg =
+    data?.customers?.reduce((acc, c) => acc + (c.totalRefunded || 0), 0) || 0;
   const totalRemainingAgg =
     data?.customers?.reduce((acc, c) => acc + (c.totalRemaining || 0), 0) || 0;
 
@@ -126,6 +142,8 @@ export default function OwnerCustomersPage() {
   const activeLedger = ledgerData?.ledger || {
     totalGrossBilled: ledgerData?.totalBilled || 0,
     totalWaived: 0,
+    totalRefunded: 0,
+    pendingRefundAmount: 0,
     totalBilled: ledgerData?.totalBilled || 0,
     totalPaid: ledgerData?.totalPaid || 0,
     totalRemaining: ledgerData?.remainingBalance || 0,
@@ -134,6 +152,7 @@ export default function OwnerCustomersPage() {
   const activeGrossBilled = Number(activeLedger.totalGrossBilled ?? activeLedger.totalBilled ?? 0);
   const activeWaivedTotal = Number(activeLedger.totalWaived || 0);
   const activePaidTotal = Number(activeLedger.totalPaid || 0);
+  const activeRefundedTotal = Number(activeLedger.totalRefunded || 0);
   const activeRemainingTotal = Number(activeLedger.totalRemaining || 0);
   const activeAccountStatus =
     activeLedger.accountStatus ||
@@ -144,6 +163,23 @@ export default function OwnerCustomersPage() {
       remaining: activeRemainingTotal,
     });
   const activeWaivers = ledgerData?.waivers || [];
+  const activePayments = ledgerData?.payments || [];
+  const activeRefunds = ledgerData?.refunds || [];
+
+  if (!canViewCustomers) {
+    return (
+      <PermissionGuard
+        required={[
+          STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+          STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+          STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+        ]}
+        title="Customers & Ledger Restricted"
+      >
+        {null}
+      </PermissionGuard>
+    );
+  }
 
   return (
     <div className="space-y-5 select-none font-sans">
@@ -161,37 +197,41 @@ export default function OwnerCustomersPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => refreshMutation.mutate()}
-            disabled={refreshMutation.isPending || isFetching}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer disabled:opacity-60"
-            title="Refresh and sync customer list"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshMutation.isPending || isFetching ? "animate-spin" : ""}`} />
-            <span>{refreshMutation.isPending || isFetching ? "Refreshing..." : "Refresh"}</span>
-          </button>
+          {canDeleteCustomers && (
+            <button
+              type="button"
+              onClick={() => refreshMutation.mutate()}
+              disabled={refreshMutation.isPending || isFetching}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer disabled:opacity-60"
+              title="Refresh and sync customer list"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshMutation.isPending || isFetching ? "animate-spin" : ""}`} />
+              <span>{refreshMutation.isPending || isFetching ? "Refreshing..." : "Refresh"}</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              if (data?.customers && data.customers.length > 0) {
-                setPrintModalCustomerId(data.customers[0].id);
-              }
-            }}
-            disabled={!data?.customers || data.customers.length === 0}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-4 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer disabled:opacity-50"
-          >
-            <span>Print Report</span>
-          </button>
+          {canPrintStatements && (
+            <button
+              onClick={() => {
+                if (data?.customers && data.customers.length > 0) {
+                  setPrintModalCustomerId(data.customers[0].id);
+                }
+              }}
+              disabled={!data?.customers || data.customers.length === 0}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-4 py-2 text-xs font-semibold text-[#1f2421] transition shadow-xs cursor-pointer disabled:opacity-50"
+            >
+              <span>Print Report</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* ============================================================== */}
-      {/* 2. UNIFIED 5-METRIC KPI CARD                                   */}
+      {/* 2. UNIFIED 6-METRIC KPI CARD                                   */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-6 divide-y lg:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
         {/* Col 1: Total Clients */}
-        <div className="lg:pr-4">
+        <div className="lg:pr-3">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
             TOTAL CLIENTS
           </span>
@@ -202,44 +242,55 @@ export default function OwnerCustomersPage() {
         </div>
 
         {/* Col 2: Total Booking Amount */}
-        <div className="lg:px-4 pt-3 lg:pt-0">
+        <div className="lg:px-3 pt-3 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
             TOTAL BOOKING AMOUNT
           </span>
-          <p className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal mt-1.5 tabular-nums">
+          <p className="font-serif text-xl sm:text-2xl text-[#1f2421] font-normal mt-1.5 tabular-nums">
             PKR {totalBilledAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Gross agreed bookings</p>
         </div>
 
         {/* Col 3: Total Paid */}
-        <div className="lg:px-4 pt-3 lg:pt-0">
+        <div className="lg:px-3 pt-3 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
             TOTAL PAID
           </span>
-          <p className="font-serif text-2xl sm:text-3xl text-emerald-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-serif text-xl sm:text-2xl text-emerald-800 font-normal mt-1.5 tabular-nums">
             PKR {totalPaidAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Verified cash & bank</p>
         </div>
 
         {/* Col 4: Total Waived */}
-        <div className="lg:px-4 pt-3 lg:pt-0">
+        <div className="lg:px-3 pt-3 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
             TOTAL WAIVED
           </span>
-          <p className="font-serif text-2xl sm:text-3xl text-amber-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-serif text-xl sm:text-2xl text-amber-800 font-normal mt-1.5 tabular-nums">
             PKR {totalWaivedAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Discounts / waivers</p>
         </div>
 
-        {/* Col 5: Balance Due */}
-        <div className="col-span-2 lg:col-span-1 lg:pl-4 pt-3 lg:pt-0">
+        {/* Col 5: Total Refunded */}
+        <div className="lg:px-3 pt-3 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-sky-800">
+            TOTAL REFUNDED
+          </span>
+          <p className="font-serif text-xl sm:text-2xl text-sky-800 font-normal mt-1.5 tabular-nums">
+            PKR {totalRefundedAgg.toLocaleString()}
+          </p>
+          <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Completed refunds</p>
+        </div>
+
+        {/* Col 6: Balance Due */}
+        <div className="lg:pl-3 pt-3 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
             BALANCE DUE
           </span>
-          <p className="font-serif text-2xl sm:text-3xl text-[#c28e36] font-normal mt-1.5 tabular-nums">
+          <p className="font-serif text-xl sm:text-2xl text-[#c28e36] font-normal mt-1.5 tabular-nums">
             PKR {totalRemainingAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Pending receivable</p>
@@ -295,6 +346,7 @@ export default function OwnerCustomersPage() {
               const billed = c.totalGrossAmount ?? c.totalBookingsAmount ?? 0;
               const paid = c.totalPaid ?? c.totalAdvancePaid ?? 0;
               const waived = c.totalWaived || 0;
+              const refunded = c.totalRefunded || 0;
               const remaining = c.totalRemaining || 0;
               const bookingsCount = c.totalBookingsCount ?? c._count?.bookings ?? 0;
               const accountStatus =
@@ -340,7 +392,7 @@ export default function OwnerCustomersPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-white/60 p-2 text-center text-xs border border-[#e5ded4]">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 rounded-xl bg-white/60 p-2 text-center text-xs border border-[#e5ded4]">
                     <div>
                       <span className="text-[10px] text-[#7a6f60] font-medium">Total Booking</span>
                       <p className="font-semibold text-[#1f2421] text-xs mt-0.5">
@@ -360,6 +412,12 @@ export default function OwnerCustomersPage() {
                       </p>
                     </div>
                     <div>
+                      <span className="text-[10px] text-[#7a6f60] font-medium">Total Refunded</span>
+                      <p className="font-semibold text-sky-800 text-xs mt-0.5">
+                        PKR {refunded.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
                       <span className="text-[10px] text-[#7a6f60] font-medium">Balance Due</span>
                       <p className="font-semibold text-[#c28e36] text-xs mt-0.5">
                         PKR {remaining.toLocaleString()}
@@ -374,22 +432,26 @@ export default function OwnerCustomersPage() {
                     >
                       Ledger
                     </button>
-                    <button
-                      onClick={() => setPrintModalCustomerId(c.id)}
-                      className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
-                    >
-                      Print
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCustomer(c)}
-                      disabled={deleteCustomerMutation.isPending}
-                      className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer"
-                      title="Delete customer"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      <span>Delete</span>
-                    </button>
+                    {canPrintStatements && (
+                      <button
+                        onClick={() => setPrintModalCustomerId(c.id)}
+                        className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
+                      >
+                        Print
+                      </button>
+                    )}
+                    {canDeleteCustomers && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomer(c)}
+                        disabled={deleteCustomerMutation.isPending}
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1 text-xs font-semibold text-rose-700 transition cursor-pointer"
+                        title="Delete customer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Delete</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -411,6 +473,7 @@ export default function OwnerCustomersPage() {
                 <th className="px-4 py-3.5 text-right">Total Booking Amount</th>
                 <th className="px-4 py-3.5 text-right">Total Paid</th>
                 <th className="px-4 py-3.5 text-right">Total Waived</th>
+                <th className="px-4 py-3.5 text-right">Total Refunded</th>
                 <th className="px-4 py-3.5 text-right">Balance Due</th>
                 <th className="px-4 py-3.5 text-center">Account Status</th>
                 <th className="px-4 py-3.5 text-right">Actions</th>
@@ -419,7 +482,7 @@ export default function OwnerCustomersPage() {
             <tbody className="divide-y divide-[#e5ded4]">
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
+                  <td colSpan={9} className="px-5 py-12 text-center text-xs text-[#7a6f60]">
                     <div className="flex justify-center">
                       <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent" />
                     </div>
@@ -430,6 +493,7 @@ export default function OwnerCustomersPage() {
                   const billed = c.totalGrossAmount ?? c.totalBookingsAmount ?? 0;
                   const paid = c.totalPaid ?? c.totalAdvancePaid ?? 0;
                   const waived = c.totalWaived || 0;
+                  const refunded = c.totalRefunded || 0;
                   const remaining = c.totalRemaining || 0;
                   const bookingsCount = c.totalBookingsCount ?? c._count?.bookings ?? 0;
                   const accountStatus =
@@ -480,6 +544,11 @@ export default function OwnerCustomersPage() {
                         PKR {waived.toLocaleString()}
                       </td>
 
+                      {/* Total Refunded */}
+                      <td className="px-4 py-4 text-right font-semibold text-sky-800 whitespace-nowrap">
+                        PKR {refunded.toLocaleString()}
+                      </td>
+
                       {/* Balance Due */}
                       <td className="px-4 py-4 text-right font-semibold text-[#c28e36] whitespace-nowrap">
                         PKR {remaining.toLocaleString()}
@@ -513,21 +582,25 @@ export default function OwnerCustomersPage() {
                           >
                             Ledger
                           </button>
-                          <button
-                            onClick={() => setPrintModalCustomerId(c.id)}
-                            className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
-                          >
-                            Print
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCustomer(c)}
-                            disabled={deleteCustomerMutation.isPending}
-                            className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 p-1.5 text-rose-700 transition cursor-pointer"
-                            title="Delete customer"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          {canPrintStatements && (
+                            <button
+                              onClick={() => setPrintModalCustomerId(c.id)}
+                              className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
+                            >
+                              Print
+                            </button>
+                          )}
+                          {canDeleteCustomers && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCustomer(c)}
+                              disabled={deleteCustomerMutation.isPending}
+                              className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 p-1.5 text-rose-700 transition cursor-pointer"
+                              title="Delete customer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -535,7 +608,7 @@ export default function OwnerCustomersPage() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
+                  <td colSpan={9} className="px-5 py-10 text-center text-xs text-[#7a6f60] font-medium">
                     No customer accounts found matching your query.
                   </td>
                 </tr>
@@ -688,7 +761,7 @@ export default function OwnerCustomersPage() {
                   </div>
 
                   {/* Financial Statement Bar */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
                         Total Booking Amount
@@ -714,6 +787,14 @@ export default function OwnerCustomersPage() {
                       </p>
                     </div>
                     <div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                        Total Refunded
+                      </span>
+                      <p className="font-serif text-xl sm:text-2xl text-sky-200 mt-0.5 tabular-nums">
+                        PKR {activeRefundedTotal.toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
                         Balance Due
                       </span>
@@ -813,6 +894,115 @@ export default function OwnerCustomersPage() {
                     </div>
                   </div>
 
+                  {/* Complete Customer Payment History */}
+                  <div>
+                    <h5 className="text-xs font-bold uppercase tracking-wider text-[#1e382b] mb-2">
+                      Payment Transaction History ({activePayments.length})
+                    </h5>
+                    <div className="rounded-xl border border-[#e5ded4] bg-white overflow-hidden">
+                      <table className="w-full text-left text-xs text-[#1f2421]">
+                        <thead className="bg-[#faf7f2] font-bold uppercase text-[10px] text-[#7a6f60] border-b border-[#e5ded4]">
+                          <tr>
+                            <th className="px-4 py-2.5">Payment Date</th>
+                            <th className="px-4 py-2.5">Booking #</th>
+                            <th className="px-4 py-2.5">Method & Ref</th>
+                            <th className="px-4 py-2.5">Status</th>
+                            <th className="px-4 py-2.5 text-right">Amount Received</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#e5ded4]">
+                          {activePayments.length > 0 ? (
+                            activePayments.map((p: any) => (
+                              <tr key={p.id}>
+                                <td className="px-4 py-2.5 font-mono text-[#7a6f60]">
+                                  {new Date(p.paymentDate || p.createdAt).toLocaleDateString("en-GB", {
+                                    timeZone: "Asia/Karachi",
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })}
+                                </td>
+                                <td className="px-4 py-2.5 font-mono font-bold text-[#1f2421]">
+                                  {p.bookingNumber || "—"}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <span>{p.method}</span>
+                                  {p.transactionReference && (
+                                    <span className="ml-1.5 text-[10px] font-mono text-[#7a6f60]">
+                                      ({p.transactionReference})
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <span className="inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold border border-[#cce5d6] bg-[#eaf5ef] text-[#1e382b]">
+                                    {p.status || "COMPLETED"}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-bold text-emerald-800">
+                                  PKR {Number(p.amount || 0).toLocaleString()}
+                                </td>
+                              </tr>
+                            ))
+                          ) : (
+                            <tr>
+                              <td colSpan={5} className="px-4 py-6 text-center text-[#7a6f60]">
+                                No payment transactions recorded for this customer.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Separate Refund History */}
+                  {activeRefunds.length > 0 && (
+                    <div>
+                      <h5 className="text-xs font-bold uppercase tracking-wider text-sky-800 mb-2">
+                        Refund Transactions ({activeRefunds.length})
+                      </h5>
+                      <div className="rounded-xl border border-sky-200 bg-sky-50/50 overflow-hidden">
+                        <table className="w-full text-left text-xs text-[#1f2421]">
+                          <thead className="bg-sky-100/70 font-bold uppercase text-[10px] text-sky-900 border-b border-sky-200">
+                            <tr>
+                              <th className="px-4 py-2.5">Refund #</th>
+                              <th className="px-4 py-2.5">Booking #</th>
+                              <th className="px-4 py-2.5">Date</th>
+                              <th className="px-4 py-2.5">Method & Reason</th>
+                              <th className="px-4 py-2.5">Status</th>
+                              <th className="px-4 py-2.5 text-right">Refund Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-sky-200/70">
+                            {activeRefunds.map((rf: any) => (
+                              <tr key={rf.id}>
+                                <td className="px-4 py-2.5 font-mono font-bold text-sky-950">{rf.refundNumber}</td>
+                                <td className="px-4 py-2.5 font-mono text-[#1f2421]">{rf.bookingNumber}</td>
+                                <td className="px-4 py-2.5 font-mono text-sky-900">
+                                  {new Date(rf.refundDate).toLocaleDateString("en-GB", {
+                                    timeZone: "Asia/Karachi",
+                                    day: "2-digit",
+                                    month: "short",
+                                    year: "numeric",
+                                  })}
+                                </td>
+                                <td className="px-4 py-2.5 text-sky-950">
+                                  {rf.method} · {rf.reason}
+                                </td>
+                                <td className="px-4 py-2.5 font-semibold">
+                                  {rf.status === "COMPLETED" ? "Completed" : "Pending Refund"}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-bold text-sky-900">
+                                  PKR {Number(rf.amount || 0).toLocaleString()}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Separate Waived Amounts / Discount Entries */}
                   {activeWaivers.length > 0 && (
                     <div>
@@ -875,7 +1065,9 @@ export default function OwnerCustomersPage() {
       {/* ============================================================== */}
       {printModalCustomerId && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 no-print overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto print:static print:block print:bg-transparent print:backdrop-blur-none print:p-0 print:overflow-visible"
           onClick={() => setPrintModalCustomerId(null)}
         >
           <div
@@ -1124,6 +1316,12 @@ export default function OwnerCustomersPage() {
                         <span>Total Waived:</span>
                         <span className="font-bold">
                           PKR {activeWaivedTotal.toLocaleString()}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-sky-800">
+                        <span>Total Refunded:</span>
+                        <span className="font-bold">
+                          PKR {activeRefundedTotal.toLocaleString()}
                         </span>
                       </div>
                       <div className="flex justify-between text-[#c28e36] font-bold border-t border-[#e5ded4] pt-2 text-sm">

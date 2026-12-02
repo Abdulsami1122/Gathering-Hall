@@ -23,6 +23,9 @@ import { hallApi, Hall } from "@/services/api/hall.api";
 import { bookingApi, CalendarAvailabilityEvent } from "@/services/api/booking.api";
 import { Modal } from "@/components/ui/modal";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
+import { PermissionGuard } from "@/components/auth/permission-guard";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
+import { getKarachiToday } from "@/lib/karachiDate";
 import {
   ChevronLeft,
   ChevronRight,
@@ -149,7 +152,13 @@ function parseSearchDate(query: string, referenceDate: Date): Date | null {
 export default function AvailabilityCalendarPage() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { sessionSettings, brandSettings } = useAuth();
+  const { sessionSettings, brandSettings, hasPermission } = useAuth();
+  const canManageCalendar = hasPermission(STAFF_PERMISSIONS.MANAGE_CALENDAR);
+  const canManageBookings = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
+  const canPrintVoucher = hasPermission([
+    STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+    STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+  ]);
 
   // Calendar Date: Checks url ?date= or defaults to current date so all recent bookings are immediately visible
   const requestedDateParam = searchParams.get("date");
@@ -202,7 +211,7 @@ export default function AvailabilityCalendarPage() {
     customerPhone: "",
     customerEmail: "",
     customerAddress: "",
-    eventDate: format(new Date(), "yyyy-MM-dd"),
+    eventDate: getKarachiToday(),
     session: "DAY" as SessionType,
     eventType: "BARAT",
     status: "CONFIRMED" as "HOLD" | "CONFIRMED",
@@ -224,7 +233,7 @@ export default function AvailabilityCalendarPage() {
   const [blockModalOpen, setBlockModalOpen] = useState(false);
   const [blockForm, setBlockForm] = useState({
     hallId: "",
-    date: format(new Date(), "yyyy-MM-dd"),
+    date: getKarachiToday(),
     session: "BOTH" as "DAY" | "NIGHT" | "BOTH",
     reason: "Hall Maintenance",
   });
@@ -261,7 +270,7 @@ export default function AvailabilityCalendarPage() {
       const res = await bookingApi.getAvailability(activeHallId);
       return res as unknown as { hall: Hall; events: CalendarAvailabilityEvent[] };
     },
-    enabled: !!activeHallId,
+    enabled: canManageCalendar && !!activeHallId,
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
@@ -485,6 +494,7 @@ export default function AvailabilityCalendarPage() {
 
   // Helper to open booking modal for a specific date and session
   const openBookingFor = (dateStr: string, session: SessionType = "DAY", prefHallId?: string) => {
+    if (!canManageBookings) return;
     const defaultHall = prefHallId || (activeHallId !== "ALL" ? activeHallId : (hallsData?.[0]?.id || ""));
     setBookingForm((prev) => ({
       ...prev,
@@ -621,6 +631,17 @@ export default function AvailabilityCalendarPage() {
   const selDayEvt = selectedDaySessions?.DAY;
   const selNightEvt = selectedDaySessions?.NIGHT;
 
+  if (!canManageCalendar) {
+    return (
+      <PermissionGuard
+        required={STAFF_PERMISSIONS.MANAGE_CALENDAR}
+        title="Calendar Access Restricted"
+      >
+        {null}
+      </PermissionGuard>
+    );
+  }
+
   return (
     <div className="w-full min-h-full lg:h-full lg:max-h-full p-3 sm:p-4 lg:px-4 lg:py-2 bg-[#f5f0e8] text-[#1f2421] flex flex-col gap-3.5 lg:gap-2 lg:justify-between select-none font-sans overflow-y-auto lg:overflow-hidden pb-16 lg:pb-0">
       {/* ============================================================== */}
@@ -751,7 +772,7 @@ export default function AvailabilityCalendarPage() {
                               : `${searchDateAvailability.dayEvt?.customerName || "Reserved"}`}
                           </p>
                         </div>
-                        {searchDateAvailability.isDayAvailable ? (
+                        {searchDateAvailability.isDayAvailable && canManageBookings ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -800,7 +821,7 @@ export default function AvailabilityCalendarPage() {
                               : `${searchDateAvailability.nightEvt?.customerName || "Reserved"}`}
                           </p>
                         </div>
-                        {searchDateAvailability.isNightAvailable ? (
+                        {searchDateAvailability.isNightAvailable && canManageBookings ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -886,12 +907,14 @@ export default function AvailabilityCalendarPage() {
             </button>
 
             {/* New Booking Button */}
-            <button
-              onClick={() => openBookingFor(selectedDateKey || format(currentDate, "yyyy-MM-dd"), "DAY")}
-              className="w-full sm:w-auto text-center justify-center rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-medium text-white transition cursor-pointer shadow-xs active:scale-[0.98]"
-            >
-              New booking
-            </button>
+            {canManageBookings && (
+              <button
+                onClick={() => openBookingFor(selectedDateKey || format(currentDate, "yyyy-MM-dd"), "DAY")}
+                className="w-full sm:w-auto text-center justify-center rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-medium text-white transition cursor-pointer shadow-xs active:scale-[0.98]"
+              >
+                New booking
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1439,7 +1462,7 @@ export default function AvailabilityCalendarPage() {
             </div>
 
             {/* Action Button: Book this date */}
-            {!selDayEvt || !selNightEvt ? (
+            {canManageBookings && (!selDayEvt || !selNightEvt) ? (
               <button
                 onClick={() =>
                   openBookingFor(
@@ -1451,14 +1474,14 @@ export default function AvailabilityCalendarPage() {
               >
                 Book this date
               </button>
-            ) : (
+            ) : selDayEvt && selNightEvt ? (
               <button
                 disabled
                 className="w-full mt-2 rounded-xl bg-slate-200 text-slate-500 py-2.5 lg:py-1.5 text-xs sm:text-sm font-semibold text-center cursor-not-allowed"
               >
                 Fully booked
               </button>
-            )}
+            ) : null}
           </div>
 
           {/* Card 2: 2x2 Monthly Statistics Card */}
@@ -2069,22 +2092,28 @@ export default function AvailabilityCalendarPage() {
 
             {/* Modal Actions (On-screen only) */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 mt-4 border-t border-[#e5ded4] print:hidden">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-xl border border-[#e5ded4] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs font-bold text-[#1f2421] transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
-              >
-                <Printer className="h-3.5 w-3.5 text-[#7a7368]" /> Print Voucher
-              </button>
-              <div className="flex items-center gap-2">
-                <Link
-                  href={`/dashboard/bookings?search=${encodeURIComponent(
-                    fullBookingData?.bookingNumber || viewBookingEvent.bookingNumber || ""
-                  )}`}
-                  className="rounded-xl bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs font-bold text-white transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+              {canPrintVoucher ? (
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-xl border border-[#e5ded4] bg-white hover:bg-[#faf7f2] px-3.5 py-2 text-xs font-bold text-[#1f2421] transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" /> View in Bookings
-                </Link>
+                  <Printer className="h-3.5 w-3.5 text-[#7a7368]" /> Print Voucher
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-2">
+                {canManageBookings && (
+                  <Link
+                    href={`/dashboard/bookings?search=${encodeURIComponent(
+                      fullBookingData?.bookingNumber || viewBookingEvent.bookingNumber || ""
+                    )}`}
+                    className="rounded-xl bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs font-bold text-white transition flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> View in Bookings
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={() => setViewBookingEvent(null)}

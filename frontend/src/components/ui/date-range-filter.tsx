@@ -17,6 +17,7 @@ import {
 } from "date-fns";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
+import { getKarachiToday } from "@/lib/karachiDate";
 
 export interface DateFilterValue {
   startDate?: string;
@@ -191,7 +192,7 @@ export function DateRangeFilter({
     setOpen(false);
   };
 
-  const todayKey = format(new Date(), "yyyy-MM-dd");
+  const todayKey = getKarachiToday();
 
   return (
     <div ref={triggerRef} className={`relative inline-flex items-center ${className}`}>

@@ -1,6 +1,13 @@
 import { prisma } from "../config/prisma.js";
-import { BookingStatus, PaymentMethod, PaymentStatus, Role } from "@prisma/client";
+import { BookingStatus, PaymentMethod, PaymentStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
+import {
+  karachiEndOfDay,
+  karachiStartOfDay,
+  parseKarachiPaymentDate,
+} from "../utils/karachiDate.js";
+import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
+import { refundService } from "./refund.service.js";
 
 export class PaymentService {
   async addPayment(
@@ -33,7 +40,7 @@ export class PaymentService {
     }
 
     // STRICT OWNERSHIP CHECK
-    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not own the hall for this booking.");
     }
 
@@ -53,13 +60,7 @@ export class PaymentService {
 
     const newRemaining = Math.max(0, total - newTotalPaid - currentWaived);
 
-    let parsedPaymentDate = new Date();
-    if (data.paymentDate) {
-      const d = new Date(data.paymentDate);
-      if (!isNaN(d.getTime())) {
-        parsedPaymentDate = d;
-      }
-    }
+    const parsedPaymentDate = parseKarachiPaymentDate(data.paymentDate);
 
     const payment = await prisma.$transaction(async (tx) => {
       const p = await tx.payment.create({
@@ -114,9 +115,10 @@ export class PaymentService {
     const limit = Math.min(Math.max(params.limit || 20, 1), 100);
     const skip = (page - 1) * limit;
 
+    const ownerId = getEffectiveOwnerId(user);
     const where: any = {};
-    if (user.role === Role.HALL_OWNER) {
-      where.booking = { hall: { ownerId: user.userId }, isDeleted: false };
+    if (isOwnerOrStaff(user)) {
+      where.booking = { hall: { ownerId }, isDeleted: false };
     } else {
       where.booking = { isDeleted: false };
     }
@@ -124,11 +126,11 @@ export class PaymentService {
       where.bookingId = params.bookingId;
     }
     if (params.startDate || params.endDate) {
-      const gteDate = params.startDate ? new Date(`${params.startDate}T00:00:00`) : undefined;
-      const lteDate = params.endDate ? new Date(`${params.endDate}T23:59:59.999`) : undefined;
+      const gteDate = params.startDate ? karachiStartOfDay(params.startDate) : undefined;
+      const lteDate = params.endDate ? karachiEndOfDay(params.endDate) : undefined;
       where.paymentDate = {
-        ...(gteDate && !isNaN(gteDate.getTime()) ? { gte: gteDate } : {}),
-        ...(lteDate && !isNaN(lteDate.getTime()) ? { lte: lteDate } : {}),
+        ...(gteDate ? { gte: gteDate } : {}),
+        ...(lteDate ? { lte: lteDate } : {}),
       };
     }
 
@@ -137,22 +139,22 @@ export class PaymentService {
       waivedAmount: { gt: 0 },
       status: { in: [BookingStatus.CONFIRMED, BookingStatus.HOLD] },
     };
-    if (user.role === Role.HALL_OWNER) {
-      waiverWhere.hall = { ownerId: user.userId };
+    if (isOwnerOrStaff(user)) {
+      waiverWhere.hall = { ownerId };
     }
     if (params.bookingId) {
       waiverWhere.id = params.bookingId;
     }
     if (params.startDate || params.endDate) {
-      const gteDate = params.startDate ? new Date(`${params.startDate}T00:00:00`) : undefined;
-      const lteDate = params.endDate ? new Date(`${params.endDate}T23:59:59.999`) : undefined;
+      const gteDate = params.startDate ? karachiStartOfDay(params.startDate) : undefined;
+      const lteDate = params.endDate ? karachiEndOfDay(params.endDate) : undefined;
       waiverWhere.waivedAt = {
-        ...(gteDate && !isNaN(gteDate.getTime()) ? { gte: gteDate } : {}),
-        ...(lteDate && !isNaN(lteDate.getTime()) ? { lte: lteDate } : {}),
+        ...(gteDate ? { gte: gteDate } : {}),
+        ...(lteDate ? { lte: lteDate } : {}),
       };
     }
 
-    const [total, rawPayments, completedAgg, waiverBookings] = await Promise.all([
+    const [total, rawPayments, completedAgg, waiverBookings, refundsRes] = await Promise.all([
       prisma.payment.count({ where }),
       prisma.payment.findMany({
         where,
@@ -198,6 +200,14 @@ export class PaymentService {
           },
         },
       }),
+      refundService.getAllRefunds(
+        {
+          bookingId: params.bookingId,
+          startDate: params.startDate,
+          endDate: params.endDate,
+        },
+        user
+      ),
     ]);
 
     const payments = rawPayments.map((p) => ({
@@ -226,15 +236,23 @@ export class PaymentService {
 
     const totalCashReceived = Number(completedAgg._sum.amount || 0);
     const totalWaivedAmount = waivers.reduce((acc, w) => acc + w.amount, 0);
+    const totalRefundedCompleted = refundsRes.totals.totalRefundedCompleted;
+    const totalRefundedPending = refundsRes.totals.totalRefundedPending;
+    const netIncome = Math.max(0, totalCashReceived - totalRefundedCompleted);
 
     return {
       payments,
       waivers,
+      refunds: refundsRes.refunds,
       totals: {
         totalCashReceived,
         totalWaivedAmount,
+        totalRefundedCompleted,
+        totalRefundedPending,
+        netIncome,
         paymentsCount: total,
         waiversCount: waivers.length,
+        refundsCount: refundsRes.totals.refundsCount,
       },
       pagination: {
         total,
@@ -257,7 +275,7 @@ export class PaymentService {
       throw new Error("Payment record not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && payment.booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && payment.booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied.");
     }
 
@@ -331,7 +349,7 @@ export class PaymentService {
       throw new Error("Booking not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not own the hall for this booking.");
     }
 

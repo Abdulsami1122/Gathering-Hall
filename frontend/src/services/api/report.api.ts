@@ -33,8 +33,30 @@ export interface OwnerOverview {
   totalWaived?: number;
   totalRevenue: number;
   advanceReceived: number;
+  totalRefunded?: number;
+  pendingRefundAmount?: number;
+  netIncome?: number;
   remainingPayments: number;
   monthlyIncome: number;
+  cashActivity?: {
+    grossReceived: number;
+    refunded: number;
+    netCashReceived: number;
+    paymentsCount: number;
+    refundsCount: number;
+  };
+  createdActivity?: {
+    totalBookings: number;
+    confirmedBookings: number;
+    holdBookings: number;
+    totalBookingAmount: number;
+    amountCollected: number;
+    waivedAmount: number;
+    remainingBalance: number;
+    totalRefunded: number;
+    netIncome: number;
+    bookings: any[];
+  };
   monthlyChart: {
     month: string;
     shortMonth?: string;
@@ -42,6 +64,7 @@ export interface OwnerOverview {
     revenue: number;
     bookings: number;
     bookingsCount?: number;
+    paymentsCount?: number;
     isSelected?: boolean;
   }[];
   recentBookings: any[];
@@ -57,7 +80,18 @@ export interface HallIncomeReport {
   totalWaived?: number;
   totalRevenue: number;
   totalCollected: number;
+  totalRefunded?: number;
+  netIncome?: number;
   pendingBalance: number;
+}
+
+export interface PaymentDateSummaryRow {
+  period: string;
+  received: number;
+  refunded: number;
+  netIncome: number;
+  paymentsCount: number;
+  refundsCount: number;
 }
 
 export interface CommissionReport {
@@ -80,7 +114,12 @@ export const reportApi = {
   },
 
   async getHallIncome(params?: { startDate?: string; endDate?: string }) {
-    return api.get<{ reports: HallIncomeReport[] }>("/reports/halls", { params });
+    return api.get<{
+      reports: HallIncomeReport[];
+      halls?: HallIncomeReport[];
+      monthlySummary?: PaymentDateSummaryRow[];
+      yearlySummary?: PaymentDateSummaryRow[];
+    }>("/reports/halls", { params });
   },
 
   async getCommissionReports() {

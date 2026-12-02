@@ -5,8 +5,12 @@ export interface User {
   name: string;
   email: string;
   phone: string | null;
-  role: "SUPER_ADMIN" | "HALL_OWNER";
+  role: "SUPER_ADMIN" | "HALL_OWNER" | "STAFF";
   status: "PENDING" | "APPROVED" | "REJECTED" | "BLOCKED";
+  isStaff?: boolean;
+  ownerId?: string | null;
+  permissions?: string[];
+  isActive?: boolean;
   hallId?: string | null;
   hallName?: string | null;
   createdAt: string;

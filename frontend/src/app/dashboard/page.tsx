@@ -6,13 +6,35 @@ import Link from "next/link";
 import { format, parseISO, isValid } from "date-fns";
 import { reportApi, OwnerOverview } from "@/services/api/report.api";
 import { useAuth } from "@/context/auth-context";
+import { PermissionGuard } from "@/components/auth/permission-guard";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
-import { MonthlyLineChart } from "@/components/ui/monthly-line-chart";
+import { MonthlyBarChart } from "@/components/ui/monthly-bar-chart";
+import {
+  formatKarachiHeaderDate,
+  getKarachiToday,
+  useKarachiMidnightReset,
+} from "@/lib/karachiDate";
 import { AlertCircle, Plus, ArrowUpRight, Sparkles } from "lucide-react";
 
 export default function OwnerOverviewPage() {
-  const { user, brandSettings } = useAuth();
-  const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
+  const { user, hasPermission, brandSettings } = useAuth();
+  const canAccessDashboard = hasPermission(STAFF_PERMISSIONS.DASHBOARD_ACCESS);
+  const canManageBookings = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
+  const [todayStr, setTodayStr] = useState<string>(() => getKarachiToday());
+  const [dateFilter, setDateFilter] = useState<DateFilterValue>(() => {
+    const t = getKarachiToday();
+    return { startDate: t, endDate: t };
+  });
+  const [dateBasis, setDateBasis] = useState<"auto" | "event" | "created">("auto");
+
+  // Automatically reset dashboard date filter to the new day when Asia/Karachi crosses midnight
+  useKarachiMidnightReset((newToday) => {
+    setTodayStr(newToday);
+    setDateFilter({ startDate: newToday, endDate: newToday });
+    setDateBasis("auto");
+  });
+
   const hasDateFilter = Boolean(dateFilter.startDate || dateFilter.endDate);
   const isSingleDateFilter = Boolean(
     dateFilter.startDate && (!dateFilter.endDate || dateFilter.startDate === dateFilter.endDate)
@@ -28,7 +50,12 @@ export default function OwnerOverviewPage() {
       );
       return res as OwnerOverview;
     },
+    enabled: canAccessDashboard,
   });
+
+  if (!canAccessDashboard) {
+    return <PermissionGuard required={STAFF_PERMISSIONS.DASHBOARD_ACCESS} title="Dashboard Access Restricted">{null}</PermissionGuard>;
+  }
 
   if (isLoading) {
     return (
@@ -49,14 +76,56 @@ export default function OwnerOverviewPage() {
     );
   }
 
+  const cashActivity = data.cashActivity || {
+    grossReceived: 0,
+    refunded: 0,
+    netCashReceived: 0,
+    paymentsCount: 0,
+    refundsCount: 0,
+  };
+  const createdActivity = data.createdActivity || {
+    totalBookings: 0,
+    confirmedBookings: 0,
+    holdBookings: 0,
+    totalBookingAmount: 0,
+    amountCollected: 0,
+    waivedAmount: 0,
+    remainingBalance: 0,
+    totalRefunded: 0,
+    netIncome: 0,
+    bookings: [],
+  };
+
+  const eventCountInRange = Number(data.totalBookings || 0);
+  const createdCountInRange = Number(createdActivity.totalBookings || 0);
+  const activeBasis: "event" | "created" = !hasDateFilter
+    ? "event"
+    : dateBasis !== "auto"
+    ? dateBasis
+    : eventCountInRange > 0
+    ? "event"
+    : createdCountInRange > 0
+    ? "created"
+    : "event";
+
   // Calculate standardized financial metrics:
   // Remaining Balance = Total Booking - Actual Payments - Waived Amount
-  const amountCollected = Number(data.advanceReceived || 0);
-  const waivedAmount = Number(data.totalWaived || 0);
-  const balanceDue = Number(data.remainingPayments || 0);
-  const totalBookingAmount = Number(
-    data.totalGrossRevenue ?? amountCollected + waivedAmount + balanceDue
-  );
+  const amountCollected =
+    activeBasis === "created" ? Number(createdActivity.amountCollected || 0) : Number(data.advanceReceived || 0);
+  const waivedAmount =
+    activeBasis === "created" ? Number(createdActivity.waivedAmount || 0) : Number(data.totalWaived || 0);
+  const balanceDue =
+    activeBasis === "created" ? Number(createdActivity.remainingBalance || 0) : Number(data.remainingPayments || 0);
+  const totalBookingAmount =
+    activeBasis === "created"
+      ? Number(createdActivity.totalBookingAmount ?? amountCollected + waivedAmount + balanceDue)
+      : Number(data.totalGrossRevenue ?? amountCollected + waivedAmount + balanceDue);
+  const refundedInActiveView =
+    activeBasis === "created" ? Number(createdActivity.totalRefunded || 0) : Number(data.totalRefunded || 0);
+  const netIncomeInActiveView =
+    activeBasis === "created"
+      ? Number(createdActivity.netIncome ?? Math.max(0, amountCollected - refundedInActiveView))
+      : Number(data.netIncome ?? Math.max(0, amountCollected - refundedInActiveView));
 
   const collectedPct =
     totalBookingAmount > 0
@@ -68,8 +137,7 @@ export default function OwnerOverviewPage() {
       : 0;
   const balancePct = Math.max(0, 100 - collectedPct - waivedPct);
 
-  // Today's / Selected Date event logic
-  const todayStr = format(new Date(), "yyyy-MM-dd");
+  // Today's / Selected Date event logic (Asia/Karachi)
   const focusDateStr = isSingleDateFilter && dateFilter.startDate ? dateFilter.startDate : todayStr;
   const focusEvents = hasDateFilter
     ? data.upcomingEvents || []
@@ -93,6 +161,8 @@ export default function OwnerOverviewPage() {
 
   // Next scheduled or filtered events
   const upcomingEvents = (data.upcomingEvents || []).slice(0, hasDateFilter ? 6 : 4);
+  const createdRecords = (createdActivity.bookings || []).slice(0, 6);
+  const shownRecords = activeBasis === "created" && hasDateFilter ? createdRecords : upcomingEvents;
 
   // Monthly Chart values (anchors around selected calendar month when active)
   const monthlyData =
@@ -125,16 +195,16 @@ export default function OwnerOverviewPage() {
       >
         <div>
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#7a6f60]">
-            {format(new Date(), "EEEE, d MMMM yyyy")}
+            {formatKarachiHeaderDate()}
           </p>
           <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] tracking-tight mt-0.5 font-normal leading-tight">
             Welcome back, {user?.name || "Faraz"}
           </h1>
           <p className="text-xs text-[#7a6f60] font-normal mt-0.5">
             {hasDateFilter
-              ? `Showing records for ${activeRangeLabel}: ${data.totalBookings || 0} booking(s). ${
-                  balanceDue > 0 ? `PKR ${balanceDue.toLocaleString()} still to collect.` : "All payments cleared."
-                }`
+              ? `Showing ${activeRangeLabel}: ${eventCountInRange} scheduled event(s) · ${createdCountInRange} booking(s) created · PKR ${Number(
+                  cashActivity.netCashReceived || 0
+                ).toLocaleString()} received.`
               : todayCount === 1
               ? `One event today. ${balanceDue > 0 ? `PKR ${balanceDue.toLocaleString()} is still to collect.` : "All payments cleared."}`
               : todayCount > 1
@@ -150,13 +220,15 @@ export default function OwnerOverviewPage() {
             placeholder="Calendar"
             align="right"
           />
-          <Link
-            href="/dashboard/bookings"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3.5 py-2 text-xs font-semibold text-white hover:-translate-y-0.5 transition-all duration-200 shadow-xs active:scale-[0.98]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>New booking</span>
-          </Link>
+          {canManageBookings && (
+            <Link
+              href="/dashboard/bookings"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3.5 py-2 text-xs font-semibold text-white hover:-translate-y-0.5 transition-all duration-200 shadow-xs active:scale-[0.98]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>New booking</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -171,11 +243,43 @@ export default function OwnerOverviewPage() {
             className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-3.5 sm:p-4 shadow-2xs hover:shadow-sm hover:border-[#d6cec3] transition-all duration-500 animate-overview-in"
             style={{ animationDelay: "130ms" }}
           >
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-serif text-base sm:text-lg text-[#1f2421] font-normal leading-tight">Money</h2>
-                <p className="text-[11px] text-[#7a6f60] font-normal">
-                  Total Booking Amount vs Collected & Waived
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-serif text-base sm:text-lg text-[#1f2421] font-normal leading-tight">Money</h2>
+                  {hasDateFilter && (
+                    <div className="inline-flex items-center rounded-lg border border-[#e5ded4] bg-white p-0.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setDateBasis("event")}
+                        className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                          activeBasis === "event"
+                            ? "bg-[#1e382b] text-white"
+                            : "text-[#7a6f60] hover:text-[#1f2421]"
+                        }`}
+                      >
+                        Event Date ({eventCountInRange})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDateBasis("created")}
+                        className={`px-2 py-0.5 rounded-md transition cursor-pointer ${
+                          activeBasis === "created"
+                            ? "bg-[#1e382b] text-white"
+                            : "text-[#7a6f60] hover:text-[#1f2421]"
+                        }`}
+                      >
+                        Booked on Date ({createdCountInRange})
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#7a6f60] font-normal mt-0.5">
+                  {hasDateFilter
+                    ? activeBasis === "created"
+                      ? `Bookings created on ${activeRangeLabel} — Total vs Collected & Waived`
+                      : `Events scheduled for ${activeRangeLabel} — Total vs Collected & Waived`
+                    : "Total Booking Amount vs Collected & Waived"}
                 </p>
               </div>
               <div className="text-left sm:text-right">
@@ -226,6 +330,12 @@ export default function OwnerOverviewPage() {
                 <p className="font-bold text-xs sm:text-sm text-[#1e382b] sm:pl-3.5 tabular-nums">
                   PKR {amountCollected.toLocaleString()}
                 </p>
+                {refundedInActiveView > 0 && (
+                  <p className="text-[10px] text-sky-800 sm:pl-3.5 font-medium">
+                    Refunded: PKR {refundedInActiveView.toLocaleString()} · Net: PKR{" "}
+                    {netIncomeInActiveView.toLocaleString()}
+                  </p>
+                )}
               </div>
 
               <div className="flex items-center justify-between sm:block rounded-xl bg-white/60 sm:bg-transparent px-3 py-1.5 sm:p-0 border border-[#e5ded4]/60 sm:border-0">
@@ -248,6 +358,28 @@ export default function OwnerOverviewPage() {
                 </p>
               </div>
             </div>
+
+            {/* Cash Received on Selected Date (Strictly by Payment Date) */}
+            {hasDateFilter && (
+              <div className="mt-3 rounded-xl border border-[#cce5d6] bg-[#eaf5ef]/75 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-[#1e382b]">
+                  <span className="h-2 w-2 rounded-full bg-emerald-600 shrink-0" />
+                  <span>
+                    Cash received on <strong>{activeRangeLabel}</strong>{" "}
+                    <span className="text-[#4a6b59] font-normal">(actual payment date, all bookings)</span>
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 font-bold tabular-nums">
+                  <span className="text-sm text-[#1e382b]">
+                    PKR {Number(cashActivity.netCashReceived || 0).toLocaleString()}
+                  </span>
+                  <span className="text-[11px] font-medium text-[#4a6b59]">
+                    ({cashActivity.paymentsCount} {cashActivity.paymentsCount === 1 ? "payment" : "payments"}
+                    {cashActivity.refunded > 0 ? ` · -PKR ${Number(cashActivity.refunded).toLocaleString()} refunded` : ""})
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Card 2: Income by month (Digital Curved Line Chart — Actual Received Payments Only) */}
@@ -259,12 +391,12 @@ export default function OwnerOverviewPage() {
               <div>
                 <h2 className="font-serif text-base sm:text-lg text-[#1f2421] font-normal leading-tight">Income by month</h2>
                 <p className="text-[11px] text-[#7a6f60] font-normal">
-                  Actual payments received, {chartAnchorMonthLabel}
+                  Actual payments received in PKR (excluding waived & unpaid), {chartAnchorMonthLabel}
                 </p>
               </div>
             </div>
 
-            <MonthlyLineChart data={monthlyData} heightClass="h-24 sm:h-28" />
+            <MonthlyBarChart data={monthlyData} heightClass="h-32 sm:h-36" />
           </div>
 
           {/* Card 3: Split 2-Column Overview (Venue & Total Bookings) */}
@@ -280,10 +412,12 @@ export default function OwnerOverviewPage() {
             </div>
             <div className="pt-2.5 sm:pt-0 sm:pl-5 min-w-0">
               <p className="font-serif text-lg sm:text-xl text-[#1f2421] font-normal leading-tight">
-                {data.totalBookings || 0}
+                {activeBasis === "created" && hasDateFilter ? createdCountInRange : data.totalBookings || 0}
               </p>
               <p className="text-[11px] text-[#7a6f60] font-normal mt-0.5">
-                Bookings in total · {data.confirmedBookings || 0} confirmed · {data.holdBookings || 0} on hold
+                {activeBasis === "created" && hasDateFilter
+                  ? `Booked on date · ${createdActivity.confirmedBookings} confirmed · ${createdActivity.holdBookings} on hold`
+                  : `Bookings in total · ${data.confirmedBookings || 0} confirmed · ${data.holdBookings || 0} on hold`}
               </p>
             </div>
           </div>
@@ -327,13 +461,15 @@ export default function OwnerOverviewPage() {
                   </span>
                 </div>
 
-                <Link
-                  href="/dashboard/bookings"
-                  className="flex items-center justify-center gap-1.5 w-full text-center rounded-xl bg-[#c28e36] hover:bg-[#b07d2c] text-[#1f2421] font-bold py-2 text-xs sm:text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] shadow-xs"
-                >
-                  <span>Open booking</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
+                {canManageBookings && (
+                  <Link
+                    href="/dashboard/bookings"
+                    className="flex items-center justify-center gap-1.5 w-full text-center rounded-xl bg-[#c28e36] hover:bg-[#b07d2c] text-[#1f2421] font-bold py-2 text-xs sm:text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] shadow-xs"
+                  >
+                    <span>Open booking</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -346,45 +482,62 @@ export default function OwnerOverviewPage() {
                       ? `No bookings scheduled for ${activeRangeLabel}.`
                       : "Your hall is currently available today."}
                   </p>
+                  {hasDateFilter && (createdCountInRange > 0 || cashActivity.paymentsCount > 0) && (
+                    <p className="text-[11px] text-[#f2d08a] font-medium mt-1.5">
+                      {createdCountInRange} booking(s) created · PKR {Number(cashActivity.netCashReceived || 0).toLocaleString()} received on this date
+                    </p>
+                  )}
                 </div>
-                <Link
-                  href={`/dashboard/bookings`}
-                  className="flex items-center justify-center gap-1.5 w-full text-center rounded-xl bg-[#c28e36] hover:bg-[#b07d2c] text-[#1f2421] font-bold py-2 text-xs sm:text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] shadow-xs"
-                >
-                  <span>{hasDateFilter ? "View all bookings" : "Check bookings"}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </Link>
+                {canManageBookings && (
+                  <Link
+                    href={`/dashboard/bookings`}
+                    className="flex items-center justify-center gap-1.5 w-full text-center rounded-xl bg-[#c28e36] hover:bg-[#b07d2c] text-[#1f2421] font-bold py-2 text-xs sm:text-sm transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.98] shadow-xs"
+                  >
+                    <span>{hasDateFilter ? "View all bookings" : "Check bookings"}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
               </div>
             )}
           </div>
 
-          {/* Card 2: Upcoming / Filtered Events */}
+          {/* Card 2: Upcoming / Filtered Events & Created Records */}
           <div
             className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-4 sm:p-5 space-y-3 shadow-2xs hover:shadow-sm hover:border-[#d6cec3] transition-all duration-500 flex-1 flex flex-col animate-overview-in"
             style={{ animationDelay: "300ms" }}
           >
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">
-                  {hasDateFilter ? "Date Records" : "Upcoming"}
+                  {hasDateFilter
+                    ? activeBasis === "created"
+                      ? "Bookings Created"
+                      : "Date Records"
+                    : "Upcoming"}
                 </h3>
                 <p className="text-[11px] text-[#7a6f60] font-normal">
-                  {hasDateFilter ? activeRangeLabel : "Next scheduled events"}
+                  {hasDateFilter
+                    ? activeBasis === "created"
+                      ? `Created on ${activeRangeLabel}`
+                      : `Scheduled on ${activeRangeLabel}`
+                    : "Next scheduled events"}
                 </p>
               </div>
-              <Link
-                href="/dashboard/bookings"
-                className="text-xs font-bold text-[#1f2421] underline hover:text-[#1e382b] transition-colors"
-              >
-                All bookings
-              </Link>
+              {canManageBookings && (
+                <Link
+                  href="/dashboard/bookings"
+                  className="text-xs font-bold text-[#1f2421] underline hover:text-[#1e382b] transition-colors shrink-0"
+                >
+                  All bookings
+                </Link>
+              )}
             </div>
 
             <div className="border-t border-[#e5ded4]" />
 
-            <div className={upcomingEvents.length > 0 ? "space-y-2 flex-1 flex flex-col justify-start" : "flex-1 flex flex-col justify-center"}>
-              {upcomingEvents.length > 0 ? (
-                upcomingEvents.map((evt, idx) => {
+            <div className={shownRecords.length > 0 ? "space-y-2 flex-1 flex flex-col justify-start" : "flex-1 flex flex-col justify-center"}>
+              {shownRecords.length > 0 ? (
+                shownRecords.map((evt, idx) => {
                   let parsedDate = new Date();
                   try {
                     const p = parseISO(evt.eventDate);
@@ -397,24 +550,37 @@ export default function OwnerOverviewPage() {
                   return (
                     <div
                       key={evt.id}
-                      className="flex items-center gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-white/80 transition-all duration-300 animate-overview-in"
+                      className="flex items-center justify-between gap-3 p-1.5 -mx-1.5 rounded-xl hover:bg-white/80 transition-all duration-300 animate-overview-in"
                       style={{ animationDelay: `${360 + idx * 80}ms` }}
                     >
-                      <div className="w-11 h-11 rounded-xl border border-[#e5ded4] bg-white flex flex-col items-center justify-center shrink-0 shadow-2xs">
-                        <span className="font-bold text-sm text-[#1f2421] leading-none">
-                          {format(parsedDate, "d")}
-                        </span>
-                        <span className="text-[9px] font-bold uppercase text-[#7a6f60] mt-0.5 leading-none">
-                          {format(parsedDate, "MMM")}
-                        </span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-xl border border-[#e5ded4] bg-white flex flex-col items-center justify-center shrink-0 shadow-2xs">
+                          <span className="font-bold text-sm text-[#1f2421] leading-none">
+                            {format(parsedDate, "d")}
+                          </span>
+                          <span className="text-[9px] font-bold uppercase text-[#7a6f60] mt-0.5 leading-none">
+                            {format(parsedDate, "MMM")}
+                          </span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs sm:text-sm font-bold text-[#1f2421] truncate">{evt.customerName}</p>
+                          <p className="text-[11px] text-[#7a6f60] truncate mt-0.5">
+                            {evt.hall?.name || brandSettings.hallName || "Chamkani Hall"} · {isNight ? "Night" : "Day"} ·{" "}
+                            {evt.eventType || "Barat"}
+                            {activeBasis === "created" && evt.eventDate ? ` · Event: ${evt.eventDate}` : ""}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs sm:text-sm font-bold text-[#1f2421] truncate">{evt.customerName}</p>
-                        <p className="text-[11px] text-[#7a6f60] truncate mt-0.5">
-                          {evt.hall?.name || brandSettings.hallName || "Chamkani Hall"} · {isNight ? "Night" : "Day"} ·{" "}
-                          {evt.eventType || "Barat"}
-                        </p>
-                      </div>
+                      {activeBasis === "created" && (
+                        <div className="text-right shrink-0">
+                          <p className="text-xs font-bold text-[#1e382b] tabular-nums">
+                            PKR {Number(evt.totalPaid ?? evt.advanceAmount ?? 0).toLocaleString()}
+                          </p>
+                          <p className="text-[10px] text-[#7a6f60] tabular-nums">
+                            of {Number(evt.totalAmount || 0).toLocaleString()}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   );
                 })
@@ -423,7 +589,13 @@ export default function OwnerOverviewPage() {
                   <div className="mx-auto h-8 w-8 rounded-full bg-[#ebe3d7]/70 flex items-center justify-center text-[#7a6f60]">
                     <Sparkles className="h-4 w-4" />
                   </div>
-                  <p className="text-xs font-medium text-[#7a6f60]">No upcoming events scheduled yet.</p>
+                  <p className="text-xs font-medium text-[#7a6f60]">
+                    {hasDateFilter
+                      ? activeBasis === "created"
+                        ? `No bookings created on ${activeRangeLabel}.`
+                        : `No bookings scheduled for ${activeRangeLabel}.`
+                      : "No upcoming events scheduled yet."}
+                  </p>
                 </div>
               )}
             </div>

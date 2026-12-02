@@ -1,14 +1,22 @@
 import { prisma } from "../config/prisma.js";
-import { BookingStatus, EventType, Role, PaymentMethod, PaymentStatus, Prisma, HallStatus } from "@prisma/client";
+import { BookingStatus, EventType, PaymentMethod, PaymentStatus, Prisma, HallStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
 import { computeBookingFinancials } from "../utils/financials.js";
+import { refundService } from "./refund.service.js";
+import {
+  getKarachiDateString,
+  isValidDateString,
+  karachiEndOfDay,
+  karachiStartOfDay,
+} from "../utils/karachiDate.js";
+import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
 
 export class BookingService {
   /**
    * Helper to generate a unique booking number: e.g. BK-20261120-XXXX
    */
   private generateBookingNumber(): string {
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const dateStr = getKarachiDateString().replace(/-/g, "");
     const randomHex = Math.floor(1000 + Math.random() * 9000).toString();
     return `BK-${dateStr}-${randomHex}`;
   }
@@ -48,11 +56,11 @@ export class BookingService {
       enrichedNotes = `[SESSION:${bookingSession}] ${enrichedNotes}`.trim();
     }
 
-    // STRICT SINGLE HALL ENFORCEMENT: For Hall Owner, automatically resolve to their single hall
+    // STRICT SINGLE HALL ENFORCEMENT: For Hall Owner / Staff, automatically resolve to owner's single hall
     let targetHallId = data.hallId;
-    if (user.role === Role.HALL_OWNER) {
+    if (isOwnerOrStaff(user)) {
       const ownerHall = await prisma.hall.findFirst({
-        where: { ownerId: user.userId },
+        where: { ownerId: getEffectiveOwnerId(user) },
       });
       if (ownerHall) {
         targetHallId = ownerHall.id;
@@ -76,7 +84,7 @@ export class BookingService {
       throw new Error("This wedding hall is not active. Reservations can only be created for approved halls.");
     }
 
-    if (user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You cannot create bookings for another owner's hall.");
     }
 
@@ -232,15 +240,30 @@ export class BookingService {
       },
     });
 
-    const fin = computeBookingFinancials(booking);
+    const [refundsMap, cancelMetaMap] = await Promise.all([
+      refundService.getRefundsByBookingIds([booking.id]),
+      refundService.getCancellationMetaByBookingIds([booking.id]),
+    ]);
+    const refunds = refundsMap[booking.id] || [];
+    const cancelMeta = cancelMetaMap[booking.id];
+
+    const fin = computeBookingFinancials({ ...booking, refunds });
     return {
       ...booking,
+      refunds,
+      cancellationReason: cancelMeta?.cancellationReason || null,
+      cancelledAt: cancelMeta?.cancelledAt || null,
       totalBookingAmount: fin.totalBookingAmount,
       totalPaid: fin.totalPaid,
       advanceAmount: fin.totalPaid,
       waivedAmount: fin.waivedAmount,
       remainingAmount: fin.remainingBalance,
       netAgreedRevenue: fin.netAgreedRevenue,
+      totalRefunded: fin.totalRefunded,
+      pendingRefundAmount: fin.pendingRefundAmount,
+      netRetainedAmount: fin.netRetainedAmount,
+      refundableBalance: fin.refundableBalance,
+      refundStatus: fin.refundStatus,
       paymentStatus: fin.paymentStatus,
     };
   }
@@ -254,6 +277,8 @@ export class BookingService {
       eventDate?: string;
       startDate?: string;
       endDate?: string;
+      createdStartDate?: string;
+      createdEndDate?: string;
       page?: number;
       limit?: number;
     },
@@ -267,9 +292,9 @@ export class BookingService {
       isDeleted: false,
     };
 
-    // STRICT RBAC: Hall Owner can ONLY see bookings for their own halls!
-    if (user.role === Role.HALL_OWNER) {
-      where.hall = { ownerId: user.userId };
+    // STRICT RBAC: Hall Owner / Staff can ONLY see bookings for their own owner's halls!
+    if (isOwnerOrStaff(user)) {
+      where.hall = { ownerId: getEffectiveOwnerId(user) };
     } else {
       if (params.ownerId) {
         where.hall = { ownerId: params.ownerId };
@@ -293,41 +318,72 @@ export class BookingService {
       };
     }
 
+    if (params.createdStartDate || params.createdEndDate) {
+      const gteCreated = params.createdStartDate ? karachiStartOfDay(params.createdStartDate) : undefined;
+      const lteCreated = params.createdEndDate ? karachiEndOfDay(params.createdEndDate) : undefined;
+      if (gteCreated || lteCreated) {
+        where.createdAt = {
+          ...(gteCreated ? { gte: gteCreated } : {}),
+          ...(lteCreated ? { lte: lteCreated } : {}),
+        };
+      }
+    }
+
     if (params.search) {
       const q = params.search.trim();
       where.OR = [
         { customerName: { contains: q, mode: "insensitive" } },
         { customerPhone: { contains: q, mode: "insensitive" } },
         { bookingNumber: { contains: q, mode: "insensitive" } },
+        { eventDate: { contains: q, mode: "insensitive" } },
+        { hall: { name: { contains: q, mode: "insensitive" } } },
+        { customer: { name: { contains: q, mode: "insensitive" } } },
+        { customer: { phone: { contains: q, mode: "insensitive" } } },
       ];
     }
 
-    // If status is BLOCKED, query the blocked_dates table
-    if ((params.status as string) === "BLOCKED") {
-      const blockedWhere: Prisma.BlockedDateWhereInput = {};
-      if (user.role === Role.HALL_OWNER) {
-        blockedWhere.hall = { ownerId: user.userId };
+    const buildBlockedWhere = (): Prisma.BlockedDateWhereInput => {
+      const bw: Prisma.BlockedDateWhereInput = {};
+      if (isOwnerOrStaff(user)) {
+        bw.hall = { ownerId: getEffectiveOwnerId(user) };
       } else if (params.ownerId) {
-        blockedWhere.hall = { ownerId: params.ownerId };
+        bw.hall = { ownerId: params.ownerId };
       }
       if (params.hallId && params.hallId !== "ALL") {
-        blockedWhere.hallId = params.hallId;
+        bw.hallId = params.hallId;
       }
       if (params.eventDate) {
-        blockedWhere.date = params.eventDate;
+        bw.date = params.eventDate;
       } else if (params.startDate || params.endDate) {
-        blockedWhere.date = {
+        bw.date = {
           ...(params.startDate ? { gte: params.startDate } : {}),
           ...(params.endDate ? { lte: params.endDate } : {}),
         };
       }
+      if (params.createdStartDate || params.createdEndDate) {
+        const gteCreated = params.createdStartDate ? karachiStartOfDay(params.createdStartDate) : undefined;
+        const lteCreated = params.createdEndDate ? karachiEndOfDay(params.createdEndDate) : undefined;
+        if (gteCreated || lteCreated) {
+          bw.createdAt = {
+            ...(gteCreated ? { gte: gteCreated } : {}),
+            ...(lteCreated ? { lte: lteCreated } : {}),
+          };
+        }
+      }
       if (params.search) {
         const q = params.search.trim();
-        blockedWhere.OR = [
+        bw.OR = [
           { reason: { contains: q, mode: "insensitive" } },
+          { date: { contains: q, mode: "insensitive" } },
           { hall: { name: { contains: q, mode: "insensitive" } } },
         ];
       }
+      return bw;
+    };
+
+    // If status is BLOCKED, query the blocked_dates table
+    if ((params.status as string) === "BLOCKED") {
+      const blockedWhere = buildBlockedWhere();
 
       const [totalBlocked, blockedDates] = await Promise.all([
         prisma.blockedDate.count({ where: blockedWhere }),
@@ -415,36 +471,16 @@ export class BookingService {
           payments: {
             orderBy: { createdAt: "desc" },
           },
+          history: {
+            orderBy: { createdAt: "desc" },
+          },
         },
       }),
     ]);
 
     // Also include blocked dates when viewing ALL bookings
     if (!params.status || (params.status as string) === "ALL") {
-      const blockedWhere: Prisma.BlockedDateWhereInput = {};
-      if (user.role === Role.HALL_OWNER) {
-        blockedWhere.hall = { ownerId: user.userId };
-      } else if (params.ownerId) {
-        blockedWhere.hall = { ownerId: params.ownerId };
-      }
-      if (params.hallId && params.hallId !== "ALL") {
-        blockedWhere.hallId = params.hallId;
-      }
-      if (params.eventDate) {
-        blockedWhere.date = params.eventDate;
-      } else if (params.startDate || params.endDate) {
-        blockedWhere.date = {
-          ...(params.startDate ? { gte: params.startDate } : {}),
-          ...(params.endDate ? { lte: params.endDate } : {}),
-        };
-      }
-      if (params.search) {
-        const q = params.search.trim();
-        blockedWhere.OR = [
-          { reason: { contains: q, mode: "insensitive" } },
-          { hall: { name: { contains: q, mode: "insensitive" } } },
-        ];
-      }
+      const blockedWhere = buildBlockedWhere();
 
       const blockedDates = await prisma.blockedDate.findMany({
         where: blockedWhere,
@@ -496,16 +532,32 @@ export class BookingService {
         };
       });
 
+      const bookingIds = bookings.map((b) => b.id);
+      const [refundsMap, cancelMetaMap] = await Promise.all([
+        refundService.getRefundsByBookingIds(bookingIds),
+        refundService.getCancellationMetaByBookingIds(bookingIds),
+      ]);
+
       const enrichedBookings = bookings.map((b) => {
-        const fin = computeBookingFinancials(b);
+        const refunds = refundsMap[b.id] || [];
+        const cancelMeta = cancelMetaMap[b.id];
+        const fin = computeBookingFinancials({ ...b, refunds });
         return {
           ...b,
+          refunds,
+          cancellationReason: cancelMeta?.cancellationReason || null,
+          cancelledAt: cancelMeta?.cancelledAt || null,
           totalBookingAmount: fin.totalBookingAmount,
           totalPaid: fin.totalPaid,
           advanceAmount: fin.totalPaid,
           waivedAmount: fin.waivedAmount,
           remainingAmount: fin.remainingBalance,
           netAgreedRevenue: fin.netAgreedRevenue,
+          totalRefunded: fin.totalRefunded,
+          pendingRefundAmount: fin.pendingRefundAmount,
+          netRetainedAmount: fin.netRetainedAmount,
+          refundableBalance: fin.refundableBalance,
+          refundStatus: fin.refundStatus,
           paymentStatus: fin.paymentStatus,
         };
       });
@@ -526,16 +578,32 @@ export class BookingService {
       };
     }
 
+    const bookingIds = bookings.map((b) => b.id);
+    const [refundsMap, cancelMetaMap] = await Promise.all([
+      refundService.getRefundsByBookingIds(bookingIds),
+      refundService.getCancellationMetaByBookingIds(bookingIds),
+    ]);
+
     const enrichedBookings = bookings.map((b) => {
-      const fin = computeBookingFinancials(b);
+      const refunds = refundsMap[b.id] || [];
+      const cancelMeta = cancelMetaMap[b.id];
+      const fin = computeBookingFinancials({ ...b, refunds });
       return {
         ...b,
+        refunds,
+        cancellationReason: cancelMeta?.cancellationReason || null,
+        cancelledAt: cancelMeta?.cancelledAt || null,
         totalBookingAmount: fin.totalBookingAmount,
         totalPaid: fin.totalPaid,
         advanceAmount: fin.totalPaid,
         waivedAmount: fin.waivedAmount,
         remainingAmount: fin.remainingBalance,
         netAgreedRevenue: fin.netAgreedRevenue,
+        totalRefunded: fin.totalRefunded,
+        pendingRefundAmount: fin.pendingRefundAmount,
+        netRetainedAmount: fin.netRetainedAmount,
+        refundableBalance: fin.refundableBalance,
+        refundStatus: fin.refundStatus,
         paymentStatus: fin.paymentStatus,
       };
     });
@@ -575,21 +643,309 @@ export class BookingService {
     }
 
     // STRICT OWNERSHIP CHECK
-    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not own the hall for this booking.");
     }
 
-    const fin = computeBookingFinancials(booking);
+    const [refundsMap, cancelMetaMap] = await Promise.all([
+      refundService.getRefundsByBookingIds([booking.id]),
+      refundService.getCancellationMetaByBookingIds([booking.id]),
+    ]);
+    const refunds = refundsMap[booking.id] || [];
+    const cancelMeta = cancelMetaMap[booking.id];
+
+    const fin = computeBookingFinancials({ ...booking, refunds });
     return {
       ...booking,
+      refunds,
+      cancellationReason: cancelMeta?.cancellationReason || null,
+      cancelledAt: cancelMeta?.cancelledAt || null,
       totalBookingAmount: fin.totalBookingAmount,
       totalPaid: fin.totalPaid,
       advanceAmount: fin.totalPaid,
       waivedAmount: fin.waivedAmount,
       remainingAmount: fin.remainingBalance,
       netAgreedRevenue: fin.netAgreedRevenue,
+      totalRefunded: fin.totalRefunded,
+      pendingRefundAmount: fin.pendingRefundAmount,
+      netRetainedAmount: fin.netRetainedAmount,
+      refundableBalance: fin.refundableBalance,
+      refundStatus: fin.refundStatus,
       paymentStatus: fin.paymentStatus,
     };
+  }
+
+  async updateBooking(
+    id: string,
+    data: {
+      eventDate?: string;
+      session?: "DAY" | "NIGHT";
+      eventType?: EventType;
+      totalAmount?: number;
+      customerName?: string;
+      customerPhone?: string;
+      customerEmail?: string | null;
+      customerAddress?: string | null;
+      notes?: string | null;
+      confirmFinancialChange?: boolean;
+      confirmFullyPaidEdit?: boolean;
+    },
+    user: AuthPayload
+  ) {
+    const existing = await prisma.booking.findUnique({
+      where: { id },
+      include: {
+        hall: true,
+        customer: true,
+        payments: { where: { status: PaymentStatus.COMPLETED } },
+      },
+    });
+
+    if (!existing || existing.isDeleted) {
+      throw new Error("Booking not found.");
+    }
+
+    if (isOwnerOrStaff(user) && existing.hall.ownerId !== getEffectiveOwnerId(user)) {
+      throw new Error("Access denied: You do not own the hall for this booking.");
+    }
+
+    if (existing.status === BookingStatus.CANCELLED || existing.status === BookingStatus.BLOCKED) {
+      throw new Error(`Cannot edit a ${existing.status.toLowerCase()} booking.`);
+    }
+
+    const fin = computeBookingFinancials(existing);
+    const oldTotal = fin.totalBookingAmount;
+    const actualPaid = fin.totalPaid;
+    const currentWaived = fin.waivedAmount;
+    const isFullyPaidOrSettled = fin.remainingBalance <= 0 && oldTotal > 0;
+
+    if (isFullyPaidOrSettled && !data.confirmFullyPaidEdit) {
+      throw new Error(
+        "This booking is already fully paid/settled. Please confirm editing a fully paid booking."
+      );
+    }
+
+    const newTotal = data.totalAmount !== undefined ? Number(data.totalAmount) : oldTotal;
+    if (!Number.isFinite(newTotal) || newTotal <= 0) {
+      throw new Error("Booking total amount must be greater than zero.");
+    }
+
+    const financialChanged = newTotal !== oldTotal;
+    if (financialChanged && !data.confirmFinancialChange) {
+      throw new Error("Confirmation is required before saving financial changes.");
+    }
+
+    const minAllowedTotal = actualPaid + currentWaived;
+    if (newTotal < minAllowedTotal) {
+      throw new Error(
+        `Booking amount cannot be less than already received payments + waived discount (PKR ${minAllowedTotal.toLocaleString()}).`
+      );
+    }
+
+    const oldSession: "DAY" | "NIGHT" = existing.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY";
+    const targetSession: "DAY" | "NIGHT" = data.session || oldSession;
+    const targetDate = data.eventDate || existing.eventDate;
+
+    if (!isValidDateString(targetDate)) {
+      throw new Error("Invalid event date. Must be a valid YYYY-MM-DD calendar date.");
+    }
+
+    // Check hall availability before changing Event Date or Session
+    if (targetDate !== existing.eventDate || targetSession !== oldSession) {
+      const sameDateBookings = await prisma.booking.findMany({
+        where: {
+          hallId: existing.hallId,
+          eventDate: targetDate,
+          id: { not: existing.id },
+          isDeleted: false,
+          status: { in: [BookingStatus.HOLD, BookingStatus.CONFIRMED] },
+        },
+        select: { id: true, bookingNumber: true, notes: true },
+      });
+
+      const conflict = sameDateBookings.find((b) => {
+        const bSession = b.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY";
+        return bSession === targetSession;
+      });
+      if (conflict) {
+        throw new Error(
+          `Hall is not available on ${targetDate} for the ${targetSession} session (already booked by ${conflict.bookingNumber}).`
+        );
+      }
+
+      const blocked = await prisma.blockedDate.findUnique({
+        where: { hallId_date: { hallId: existing.hallId, date: targetDate } },
+      });
+      if (blocked) {
+        const r = blocked.reason || "";
+        const isSessionBlocked =
+          r.includes("[SESSION:BOTH]") ||
+          r.includes(`[SESSION:${targetSession}]`) ||
+          !r.includes("[SESSION:");
+        if (isSessionBlocked) {
+          throw new Error(
+            `Date ${targetDate} (${targetSession} session) is currently blocked for maintenance.`
+          );
+        }
+      }
+    }
+
+    const oldCleanNotes = (existing.notes || "").replace(/\[SESSION:[^\]]+\]\s*/g, "").trim();
+    const nextCleanNotes =
+      data.notes !== undefined
+        ? (data.notes || "").replace(/\[SESSION:[^\]]+\]\s*/g, "").trim()
+        : oldCleanNotes;
+    const rebuiltNotes = `[SESSION:${targetSession}]${nextCleanNotes ? ` ${nextCleanNotes}` : ""}`;
+
+    const nextCustomerName =
+      data.customerName !== undefined ? data.customerName.trim() : existing.customerName;
+    const nextCustomerPhone =
+      data.customerPhone !== undefined ? data.customerPhone.trim() : existing.customerPhone;
+    const nextCustomerEmail =
+      data.customerEmail !== undefined
+        ? data.customerEmail?.trim() || null
+        : existing.customer?.email || null;
+    const nextCustomerAddress =
+      data.customerAddress !== undefined
+        ? data.customerAddress?.trim() || null
+        : existing.customer?.address || null;
+    const nextEventType = data.eventType || existing.eventType;
+
+    // Build structured field-level edit audit trail
+    const changes: Record<string, { old: unknown; new: unknown }> = {};
+    if (targetDate !== existing.eventDate) {
+      changes.eventDate = { old: existing.eventDate, new: targetDate };
+    }
+    if (targetSession !== oldSession) {
+      changes.session = { old: oldSession, new: targetSession };
+    }
+    if (nextEventType !== existing.eventType) {
+      changes.eventType = { old: existing.eventType, new: nextEventType };
+    }
+    if (nextCustomerName !== existing.customerName) {
+      changes.customerName = { old: existing.customerName, new: nextCustomerName };
+    }
+    if (nextCustomerPhone !== existing.customerPhone) {
+      changes.customerPhone = { old: existing.customerPhone, new: nextCustomerPhone };
+    }
+    if (nextCustomerEmail !== (existing.customer?.email || null)) {
+      changes.customerEmail = { old: existing.customer?.email || null, new: nextCustomerEmail };
+    }
+    if (nextCustomerAddress !== (existing.customer?.address || null)) {
+      changes.customerAddress = {
+        old: existing.customer?.address || null,
+        new: nextCustomerAddress,
+      };
+    }
+    if (newTotal !== oldTotal) {
+      changes.totalAmount = { old: oldTotal, new: newTotal };
+    }
+    if (nextCleanNotes !== oldCleanNotes) {
+      changes.notes = { old: oldCleanNotes, new: nextCleanNotes };
+    }
+
+    if (Object.keys(changes).length === 0) {
+      return this.getBookingById(id, user);
+    }
+
+    const newRemaining = Math.max(0, newTotal - actualPaid - currentWaived);
+    const priceDiff = newTotal - oldTotal;
+    const commissionRate = Number(existing.commissionRate || 0);
+    const commissionAmount = Number(((newTotal * commissionRate) / 100).toFixed(2));
+
+    await prisma.$transaction(async (tx) => {
+      let targetCustomerId = existing.customerId;
+      const hallOwnerId = existing.hall.ownerId;
+
+      if (nextCustomerPhone !== existing.customer?.phone) {
+        const phoneMatch = await tx.customer.findUnique({
+          where: {
+            ownerId_phone: { ownerId: hallOwnerId, phone: nextCustomerPhone },
+          },
+        });
+        if (phoneMatch && phoneMatch.id !== existing.customerId) {
+          targetCustomerId = phoneMatch.id;
+          await tx.customer.update({
+            where: { id: phoneMatch.id },
+            data: {
+              name: nextCustomerName,
+              email: nextCustomerEmail,
+              address: nextCustomerAddress,
+            },
+          });
+        } else if (existing.customerId) {
+          await tx.customer.update({
+            where: { id: existing.customerId },
+            data: {
+              name: nextCustomerName,
+              phone: nextCustomerPhone,
+              email: nextCustomerEmail,
+              address: nextCustomerAddress,
+            },
+          });
+        }
+      } else if (existing.customerId) {
+        await tx.customer.update({
+          where: { id: existing.customerId },
+          data: {
+            name: nextCustomerName,
+            email: nextCustomerEmail,
+            address: nextCustomerAddress,
+          },
+        });
+      }
+
+      await tx.booking.update({
+        where: { id },
+        data: {
+          customerId: targetCustomerId,
+          customerName: nextCustomerName,
+          customerPhone: nextCustomerPhone,
+          eventDate: targetDate,
+          eventType: nextEventType,
+          totalAmount: newTotal,
+          remainingAmount: newRemaining,
+          commissionAmount,
+          notes: rebuiltNotes,
+        },
+      });
+
+      const diffLines = Object.entries(changes).map(
+        ([field, vals]) => `${field}: "${vals.old ?? "—"}" -> "${vals.new ?? "—"}"`
+      );
+      const priceNote =
+        priceDiff !== 0
+          ? ` | Price diff: ${priceDiff > 0 ? "+" : ""}PKR ${priceDiff.toLocaleString()}, New remaining: PKR ${newRemaining.toLocaleString()}`
+          : "";
+
+      await tx.bookingHistory.create({
+        data: {
+          bookingId: id,
+          action: "BOOKING_EDITED",
+          fromStatus: existing.status,
+          toStatus: existing.status,
+          performedBy: user.name || user.userId,
+          notes: `Edited by ${user.name} on ${getKarachiDateString()}: ${diffLines.join("; ")}${priceNote}`,
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: user.userId,
+          action: "BOOKING_EDITED",
+          details: {
+            bookingId: id,
+            bookingNumber: existing.bookingNumber,
+            editedBy: user.name,
+            editedDateKarachi: getKarachiDateString(),
+            priceDifference: priceDiff,
+            changes: changes as Prisma.InputJsonValue,
+          },
+        },
+      });
+    });
+
+    return this.getBookingById(id, user);
   }
 
   async confirmBooking(
@@ -657,20 +1013,76 @@ export class BookingService {
     return updated;
   }
 
-  async cancelBooking(id: string, user: AuthPayload, reason?: string) {
+  async cancelBooking(
+    id: string,
+    user: AuthPayload,
+    payload?:
+      | string
+      | {
+          reason?: string;
+          confirmed?: boolean;
+          refund?: {
+            amount?: number;
+            method?: string;
+            refundDate?: string | null;
+            referenceNumber?: string | null;
+            status?: "PENDING" | "COMPLETED";
+            notes?: string | null;
+          };
+        }
+  ) {
     const booking = await this.getBookingById(id, user);
 
     if (booking.status === BookingStatus.CANCELLED) {
       throw new Error("Booking is already cancelled.");
     }
+    if (booking.status === BookingStatus.BLOCKED) {
+      throw new Error("Blocked dates should be reopened/unblocked rather than cancelled.");
+    }
 
-    const updated = await prisma.$transaction(async (tx) => {
-      const cancelled = await tx.booking.update({
+    const reason =
+      typeof payload === "string"
+        ? payload.trim()
+        : (payload?.reason || "").trim();
+    if (!reason || reason.length < 2) {
+      throw new Error("Please enter a valid cancellation reason.");
+    }
+
+    if (typeof payload === "object" && payload !== null && payload.confirmed === false) {
+      throw new Error("Owner confirmation is required to cancel a booking.");
+    }
+
+    const requestedRefund =
+      typeof payload === "object" && payload?.refund && Number(payload.refund.amount || 0) > 0
+        ? payload.refund
+        : null;
+
+    if (requestedRefund) {
+      const refundable = Number((booking as any).refundableBalance ?? booking.totalPaid ?? 0);
+      if (Number(requestedRefund.amount) > refundable) {
+        throw new Error(
+          `Refund rejected: Requested PKR ${Number(requestedRefund.amount).toLocaleString()} exceeds available refundable balance of PKR ${refundable.toLocaleString()}.`
+        );
+      }
+    }
+
+    await refundService.ensureRefundSchema();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.booking.update({
         where: { id },
         data: {
           status: BookingStatus.CANCELLED,
+          holdExpiresAt: null,
         },
       });
+
+      await tx.$executeRaw`
+        UPDATE "bookings"
+        SET "cancellationReason" = ${reason},
+            "cancelledAt" = NOW()
+        WHERE "id" = ${id}
+      `;
 
       await tx.bookingHistory.create({
         data: {
@@ -678,15 +1090,44 @@ export class BookingService {
           action: "BOOKING_CANCELLED",
           fromStatus: booking.status,
           toStatus: BookingStatus.CANCELLED,
-          performedBy: user.userId,
-          notes: reason ? `Cancelled. Reason: ${reason}` : `Cancelled by ${user.name}. Date released.`,
+          performedBy: user.name || user.userId,
+          notes: `Cancelled by ${user.name} on ${getKarachiDateString()}. Reason: ${reason}. Original payments preserved.`,
         },
       });
 
-      return cancelled;
+      await tx.auditLog.create({
+        data: {
+          userId: user.userId,
+          action: "BOOKING_CANCELLED",
+          details: {
+            bookingId: id,
+            bookingNumber: booking.bookingNumber,
+            reason,
+            originalPaid: booking.totalPaid,
+          },
+        },
+      });
     });
 
-    return updated;
+    let refundRecord = null;
+    if (requestedRefund && Number(requestedRefund.amount || 0) > 0) {
+      refundRecord = await refundService.createRefund(
+        {
+          bookingId: id,
+          amount: Number(requestedRefund.amount),
+          method: requestedRefund.method || "CASH",
+          refundDate: requestedRefund.refundDate || null,
+          referenceNumber: requestedRefund.referenceNumber || null,
+          reason,
+          status: requestedRefund.status || "COMPLETED",
+          notes: requestedRefund.notes || null,
+        },
+        user
+      );
+    }
+
+    const updatedBooking = await this.getBookingById(id, user);
+    return { booking: updatedBooking, refund: refundRecord };
   }
 
   async extendHold(id: string, additionalHours: number, user: AuthPayload) {
@@ -722,9 +1163,9 @@ export class BookingService {
     user: AuthPayload
   ) {
     let targetHallId = data.hallId;
-    if (user.role === Role.HALL_OWNER) {
+    if (isOwnerOrStaff(user)) {
       const ownerHall = await prisma.hall.findFirst({
-        where: { ownerId: user.userId },
+        where: { ownerId: getEffectiveOwnerId(user) },
       });
       if (ownerHall) {
         targetHallId = ownerHall.id;
@@ -744,7 +1185,7 @@ export class BookingService {
       throw new Error("This wedding hall is not active. Dates can only be blocked for approved halls.");
     }
 
-    if (user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You cannot block dates for another owner's hall.");
     }
 
@@ -819,7 +1260,7 @@ export class BookingService {
       throw new Error("Blocked date record not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && blocked.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && blocked.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied.");
     }
 
@@ -847,9 +1288,9 @@ export class BookingService {
     let halls: any[] = [];
 
     if (isAll) {
-      if (user && user.role === Role.HALL_OWNER) {
+      if (user && isOwnerOrStaff(user)) {
         halls = await prisma.hall.findMany({
-          where: { ownerId: user.userId, status: HallStatus.APPROVED },
+          where: { ownerId: getEffectiveOwnerId(user), status: HallStatus.APPROVED },
         });
       } else {
         halls = await prisma.hall.findMany({
@@ -861,7 +1302,7 @@ export class BookingService {
       if (!hall) {
         throw new Error("Hall not found.");
       }
-      if (user && user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+      if (user && isOwnerOrStaff(user) && hall.ownerId !== getEffectiveOwnerId(user)) {
         throw new Error("Access denied: You cannot view availability for another owner's hall.");
       }
       halls = [hall];
@@ -986,7 +1427,7 @@ export class BookingService {
       throw new Error("Booking not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not own this hall booking.");
     }
 
@@ -1011,8 +1452,8 @@ export class BookingService {
 
   async getRecycleBin(user: AuthPayload) {
     const where: Prisma.BookingWhereInput = { isDeleted: true };
-    if (user.role === Role.HALL_OWNER) {
-      where.hall = { ownerId: user.userId };
+    if (isOwnerOrStaff(user)) {
+      where.hall = { ownerId: getEffectiveOwnerId(user) };
     }
 
     const deletedBookings = await prisma.booking.findMany({
@@ -1037,7 +1478,7 @@ export class BookingService {
       throw new Error("Booking not found in Recycle Bin.");
     }
 
-    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied.");
     }
 
@@ -1088,7 +1529,7 @@ export class BookingService {
       throw new Error("Booking not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && booking.hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && booking.hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied.");
     }
 
@@ -1122,8 +1563,9 @@ export class BookingService {
 
   async emptyRecycleBin(user: AuthPayload) {
     const where: Prisma.BookingWhereInput = { isDeleted: true };
-    if (user.role === Role.HALL_OWNER) {
-      where.hall = { ownerId: user.userId };
+    const effectiveOwnerId = getEffectiveOwnerId(user);
+    if (isOwnerOrStaff(user)) {
+      where.hall = { ownerId: effectiveOwnerId };
     }
 
     const toDelete = await prisma.booking.findMany({
@@ -1139,9 +1581,9 @@ export class BookingService {
         await tx.booking.deleteMany({ where: { id: { in: ids } } });
 
         // Clean up orphaned customers belonging to this owner who now have 0 active bookings
-        if (user.role === Role.HALL_OWNER) {
+        if (isOwnerOrStaff(user)) {
           const ownerCustomers = await tx.customer.findMany({
-            where: { ownerId: user.userId },
+            where: { ownerId: effectiveOwnerId },
             include: { bookings: { where: { isDeleted: false } } },
           });
           const orphanIds = ownerCustomers.filter((c) => c.bookings.length === 0).map((c) => c.id);

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { reportApi } from "@/services/api/report.api";
 import { bookingApi } from "@/services/api/booking.api";
+import { useAuth } from "@/context/auth-context";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import {
   Bell,
   Clock,
@@ -32,10 +34,14 @@ export interface NotificationItem {
 }
 
 interface NotificationBellProps {
-  role: "HALL_OWNER" | "SUPER_ADMIN";
+  role: "HALL_OWNER" | "SUPER_ADMIN" | "STAFF";
 }
 
 export function NotificationBell({ role }: NotificationBellProps) {
+  const { hasPermission } = useAuth();
+  const isOwnerSide = role === "HALL_OWNER" || role === "STAFF";
+  const canViewOverview = !isOwnerSide || hasPermission(STAFF_PERMISSIONS.DASHBOARD_ACCESS);
+  const canViewBookings = !isOwnerSide || hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<"active" | "trash">("active");
@@ -90,25 +96,26 @@ export function NotificationBell({ role }: NotificationBellProps) {
       const res = await reportApi.getOverview();
       return res as any;
     },
+    enabled: canViewOverview,
     staleTime: 30000,
   });
 
-  // Query active holds for Hall Owner
+  // Query active holds for Hall Owner / authorized Staff
   const { data: holdsData } = useQuery({
     queryKey: ["owner-active-holds-notifications"],
     queryFn: async () => {
-      if (role !== "HALL_OWNER") return [];
+      if (!isOwnerSide) return [];
       const res = await bookingApi.getAll({ status: "HOLD", limit: 5 });
       return (res as any)?.bookings || [];
     },
-    enabled: role === "HALL_OWNER",
+    enabled: isOwnerSide && canViewBookings,
     staleTime: 30000,
   });
 
   // Synthesize notifications from live data
   const allNotifications: NotificationItem[] = [];
 
-  if (role === "HALL_OWNER") {
+  if (isOwnerSide) {
     // 1. Expiring Holds alerts
     if (holdsData && holdsData.length > 0) {
       holdsData.forEach((b: any) => {

@@ -2,17 +2,20 @@
 
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { paymentApi, Payment, WaiverRecord } from "@/services/api/payment.api";
+import { paymentApi, Payment, WaiverRecord, RefundRecord } from "@/services/api/payment.api";
 import { bookingApi } from "@/services/api/booking.api";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { useAuth } from "@/context/auth-context";
+import { PermissionGuard } from "@/components/auth/permission-guard";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import {
   Plus,
   Printer,
   AlertCircle,
   X,
   BadgePercent,
+  RotateCcw,
 } from "lucide-react";
 
 function formatPaymentMethodLabel(p: Payment): string {
@@ -28,7 +31,13 @@ function formatPaymentMethodLabel(p: Payment): string {
 }
 
 export default function OwnerPaymentsPage() {
-  const { brandSettings } = useAuth();
+  const { brandSettings, hasPermission } = useAuth();
+  const canAccessPaymentsPage = hasPermission([
+    STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+    STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+  ]);
+  const canManagePayments = hasPermission(STAFF_PERMISSIONS.MANAGE_PAYMENTS);
+  const canViewReceipts = hasPermission(STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY);
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>({});
@@ -63,15 +72,21 @@ export default function OwnerPaymentsPage() {
       return res as {
         payments: Payment[];
         waivers?: WaiverRecord[];
+        refunds?: RefundRecord[];
         totals?: {
           totalCashReceived: number;
           totalWaivedAmount: number;
+          totalRefundedCompleted?: number;
+          totalRefundedPending?: number;
+          netIncome?: number;
           paymentsCount: number;
           waiversCount: number;
+          refundsCount?: number;
         };
         pagination: { total: number; page: number; totalPages: number };
       };
     },
+    enabled: canAccessPaymentsPage,
   });
 
   // Fetch active bookings for Record Payment dropdown
@@ -82,6 +97,7 @@ export default function OwnerPaymentsPage() {
       const all = (res as any)?.bookings || [];
       return all.filter((b: any) => b.status === "CONFIRMED" || b.status === "HOLD");
     },
+    enabled: canManagePayments,
   });
 
   const selectedBookingDetails = bookingsData?.find((b: any) => b.id === paymentForm.bookingId);
@@ -102,6 +118,18 @@ export default function OwnerPaymentsPage() {
     },
     onError: (err: any) => {
       setFormError(err.message || "Failed to record payment.");
+    },
+  });
+
+  const completeRefundMutation = useMutation({
+    mutationFn: (refundId: string) => paymentApi.completeRefund(refundId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["owner-payments"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-bookings"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-customers"] });
+      queryClient.invalidateQueries({ queryKey: ["customer-ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-hall-income-breakdown"] });
     },
   });
 
@@ -136,15 +164,32 @@ export default function OwnerPaymentsPage() {
     window.print();
   };
 
-  // Aggregated metrics from actual payment transactions & separate waivers
+  // Aggregated metrics from actual payment transactions, refunds & separate waivers
   const totalCount = data?.pagination?.total || data?.payments?.length || 0;
   const totalCashCollected =
     data?.totals?.totalCashReceived ??
     (data?.payments?.reduce((acc, p) => acc + (Number(p.amount) || 0), 0) || 0);
   const waiversList = data?.waivers || [];
+  const refundsList = data?.refunds || [];
   const totalWaivedShown =
     data?.totals?.totalWaivedAmount ??
     waiversList.reduce((acc, w) => acc + (Number(w.amount) || 0), 0);
+  const totalRefundedCompleted =
+    data?.totals?.totalRefundedCompleted ??
+    refundsList.filter((r) => r.status === "COMPLETED").reduce((acc, r) => acc + Number(r.amount || 0), 0);
+  const netCashIncome =
+    data?.totals?.netIncome ?? Math.max(0, totalCashCollected - totalRefundedCompleted);
+
+  if (!canAccessPaymentsPage) {
+    return (
+      <PermissionGuard
+        required={[STAFF_PERMISSIONS.MANAGE_PAYMENTS, STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY]}
+        title="Payments Access Restricted"
+      >
+        {null}
+      </PermissionGuard>
+    );
+  }
 
   return (
     <div className="space-y-5 select-none font-sans">
@@ -161,49 +206,65 @@ export default function OwnerPaymentsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <button
-            onClick={() => {
-              setFormError(null);
-              setCreateModalOpen(true);
-            }}
-            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Record Payment</span>
-          </button>
-        </div>
+        {canManagePayments && (
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <button
+              onClick={() => {
+                setFormError(null);
+                setCreateModalOpen(true);
+              }}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Record Payment</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ============================================================== */}
-      {/* 2. UNIFIED 3-COLUMN METRICS CARD                              */}
+      {/* 2. UNIFIED 4-COLUMN METRICS CARD                              */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#e5ded4] shadow-2xs">
-        <div>
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
+        <div className="lg:pr-5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
             ACTUAL PAYMENT RECEIPTS
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-[#1f2421] font-normal mt-2">
+          <p className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal mt-2">
             {totalCount}
           </p>
           <p className="text-xs text-[#7a6f60] font-normal mt-1">Verified payment transactions only</p>
         </div>
 
-        <div className="sm:pl-6 pt-4 sm:pt-0">
+        <div className="lg:px-5 pt-4 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
             CASH & BANK COLLECTED
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-emerald-800 font-normal mt-2 tabular-nums">
+          <p className="font-serif text-2xl sm:text-3xl text-emerald-800 font-normal mt-2 tabular-nums">
             PKR {totalCashCollected.toLocaleString()}
           </p>
-          <p className="text-xs text-[#7a6f60] font-normal mt-1">Actual receipts (excludes waivers)</p>
+          <p className="text-xs text-[#7a6f60] font-normal mt-1">
+            Net after refunds: PKR {netCashIncome.toLocaleString()}
+          </p>
         </div>
 
-        <div className="sm:pl-6 pt-4 sm:pt-0">
+        <div className="lg:px-5 pt-4 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-sky-800">
+            SEPARATE REFUND RECORDS
+          </span>
+          <p className="font-serif text-2xl sm:text-3xl text-sky-800 font-normal mt-2 tabular-nums">
+            PKR {totalRefundedCompleted.toLocaleString()}
+          </p>
+          <p className="text-xs text-[#7a6f60] font-normal mt-1">
+            {refundsList.length} refund {refundsList.length === 1 ? "record" : "records"} (deducted from net)
+          </p>
+        </div>
+
+        <div className="lg:pl-5 pt-4 lg:pt-0">
           <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
             SEPARATE WAIVER RECORDS
           </span>
-          <p className="font-serif text-3xl sm:text-4xl text-amber-800 font-normal mt-2 tabular-nums">
+          <p className="font-serif text-2xl sm:text-3xl text-amber-800 font-normal mt-2 tabular-nums">
             PKR {totalWaivedShown.toLocaleString()}
           </p>
           <p className="text-xs text-[#7a6f60] font-normal mt-1">
@@ -213,18 +274,18 @@ export default function OwnerPaymentsPage() {
       </div>
 
       {/* ============================================================== */}
-      {/* 3. COUNTER & DATE FILTER ROW                                   */}
+      {/* 3. COUNTER & PAYMENT DATE FILTER ROW                           */}
       {/* ============================================================== */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-[#7a6f60] pt-1 font-normal">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span>Official Payment Receipts Ledger</span>
+          <span>Official Payment Receipts Ledger (Filtered by Payment Date)</span>
           <DateRangeFilter
             value={dateFilter}
             onChange={(next) => {
               setDateFilter(next);
               setPage(1);
             }}
-            placeholder="Calendar"
+            placeholder="Payment Date"
             align="left"
           />
         </div>
@@ -273,15 +334,17 @@ export default function OwnerPaymentsPage() {
                     </div>
                   </div>
 
-                  <div className="pt-1 flex justify-end">
-                    <button
-                      onClick={() => setSelectedPayment(p)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                    >
-                      <Printer className="h-3.5 w-3.5" />
-                      <span>Receipt Voucher</span>
-                    </button>
-                  </div>
+                  {canViewReceipts && (
+                    <div className="pt-1 flex justify-end">
+                      <button
+                        onClick={() => setSelectedPayment(p)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        <span>Receipt Voucher</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -348,23 +411,27 @@ export default function OwnerPaymentsPage() {
                         PKR {Number(p.amount).toLocaleString()}
                       </td>
                       <td className="px-4 py-4 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-3">
-                          <button
-                            onClick={() => setSelectedPayment(p)}
-                            className="rounded-md border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] px-3 py-1 text-xs font-semibold text-[#1f2421] transition cursor-pointer"
-                          >
-                            Receipt
-                          </button>
-                          <button
-                            onClick={() => {
-                              setSelectedPayment(p);
-                              setTimeout(() => window.print(), 200);
-                            }}
-                            className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
-                          >
-                            Print
-                          </button>
-                        </div>
+                        {canViewReceipts ? (
+                          <div className="flex items-center justify-end gap-3">
+                            <button
+                              onClick={() => setSelectedPayment(p)}
+                              className="rounded-md border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] px-3 py-1 text-xs font-semibold text-[#1f2421] transition cursor-pointer"
+                            >
+                              Receipt
+                            </button>
+                            <button
+                              onClick={() => {
+                                setSelectedPayment(p);
+                                setTimeout(() => window.print(), 200);
+                              }}
+                              className="text-xs text-[#1f2421] underline hover:text-[#1e382b] font-medium cursor-pointer"
+                            >
+                              Print
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[#7a6f60]">—</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -491,6 +558,152 @@ export default function OwnerPaymentsPage() {
                 <tr>
                   <td colSpan={6} className="px-5 py-8 text-center text-xs text-[#7a6f60]">
                     No waived balance records found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ============================================================== */}
+      {/* 5b. SEPARATE REFUND RECORDS SECTION (Preserves Original Receipts) */}
+      {/* ============================================================== */}
+      <div className="rounded-2xl border border-sky-200 bg-[#faf7f2] overflow-hidden shadow-2xs">
+        <div className="border-b border-sky-200 bg-sky-50/70 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <RotateCcw className="h-4 w-4 text-sky-800" />
+            <div>
+              <h3 className="font-serif text-base text-[#1f2421] font-normal">
+                Separate Refund Records
+              </h3>
+              <p className="text-[11px] text-[#7a6f60]">
+                Refunds issued to customers (original payment receipts stay preserved; completed refunds reduce Net Income)
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-sky-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
+            {refundsList.length} Refund {refundsList.length === 1 ? "Record" : "Records"}
+          </span>
+        </div>
+
+        {/* Mobile Refunds View */}
+        <div className="md:hidden divide-y divide-[#e5ded4]">
+          {refundsList.length > 0 ? (
+            refundsList.map((rf) => (
+              <div key={rf.id} className="p-4 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-bold text-sky-900">{rf.refundNumber}</span>
+                  <span className="font-bold text-sky-800">PKR {Number(rf.amount).toLocaleString()}</span>
+                </div>
+                <p className="font-semibold text-[#1f2421]">
+                  {rf.customerName || "Customer"} · {rf.bookingNumber || "—"}
+                </p>
+                <p className="text-[11px] text-[#7a6f60]">
+                  {rf.method} · Reason: <strong className="text-[#1f2421]">{rf.reason}</strong>
+                </p>
+                <div className="flex items-center justify-between text-[11px] text-[#7a6f60]">
+                  <span>{rf.status === "COMPLETED" ? "Completed" : "Pending Refund"}</span>
+                  <span className="font-mono">
+                    {new Date(rf.refundDate).toLocaleDateString("en-GB", {
+                      timeZone: "Asia/Karachi",
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </span>
+                </div>
+                {rf.status === "PENDING" && canManagePayments && (
+                  <button
+                    type="button"
+                    disabled={completeRefundMutation.isPending}
+                    onClick={() => completeRefundMutation.mutate(rf.id)}
+                    className="mt-1 w-full rounded-lg bg-[#1e382b] text-white py-1.5 text-[11px] font-semibold cursor-pointer"
+                  >
+                    Mark Completed
+                  </button>
+                )}
+              </div>
+            ))
+          ) : (
+            <div className="py-8 text-center text-xs text-[#7a6f60]">
+              No refund transactions recorded.
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Refunds Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left text-xs text-[#1f2421]">
+            <thead className="bg-[#faf7f2] text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4] select-none">
+              <tr>
+                <th className="px-4 py-3">Refund #</th>
+                <th className="px-4 py-3">Booking & Customer</th>
+                <th className="px-4 py-3">Method & Ref</th>
+                <th className="px-4 py-3">Reason</th>
+                <th className="px-4 py-3">Refund Date</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Refund Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#e5ded4]">
+              {refundsList.length > 0 ? (
+                refundsList.map((rf) => (
+                  <tr key={rf.id} className="hover:bg-sky-50/40 transition">
+                    <td className="px-4 py-3.5 font-mono font-bold text-sky-900">{rf.refundNumber}</td>
+                    <td className="px-4 py-3.5">
+                      <p className="font-semibold text-[#1f2421]">{rf.customerName || "Customer"}</p>
+                      <p className="text-[11px] font-mono text-[#7a6f60]">{rf.bookingNumber || "—"}</p>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className="font-medium text-[#1f2421]">{rf.method}</span>
+                      {rf.referenceNumber && (
+                        <span className="block font-mono text-[10px] text-[#7a6f60]">
+                          Ref: {rf.referenceNumber}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-[#1f2421]">{rf.reason}</td>
+                    <td className="px-4 py-3.5 font-mono text-[#7a6f60]">
+                      {new Date(rf.refundDate).toLocaleDateString("en-GB", {
+                        timeZone: "Asia/Karachi",
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </td>
+                    <td className="px-4 py-3.5">
+                      {rf.status === "PENDING" ? (
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-800">
+                            Pending
+                          </span>
+                          {canManagePayments && (
+                            <button
+                              type="button"
+                              disabled={completeRefundMutation.isPending}
+                              onClick={() => completeRefundMutation.mutate(rf.id)}
+                              className="rounded-md bg-[#1e382b] hover:bg-[#162a20] px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer"
+                            >
+                              Complete
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          Completed
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-bold text-sky-900">
+                      PKR {Number(rf.amount).toLocaleString()}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={7} className="px-5 py-8 text-center text-xs text-[#7a6f60]">
+                    No refund transactions recorded.
                   </td>
                 </tr>
               )}

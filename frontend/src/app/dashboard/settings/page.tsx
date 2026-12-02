@@ -6,8 +6,12 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { bookingApi, Booking } from "@/services/api/booking.api";
 import { hallApi, Hall } from "@/services/api/hall.api";
 import { useAuth } from "@/context/auth-context";
+import { StaffManagementPanel } from "@/components/settings/staff-management-panel";
+import { PermissionGuard } from "@/components/auth/permission-guard";
+import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import {
   User,
+  Users,
   Building2,
   Clock,
   Shield,
@@ -30,27 +34,49 @@ import {
 export default function OwnerSettingsPage() {
   const {
     user,
+    hasPermission,
     brandSettings,
     updateBrandSettings,
     sessionSettings: authSessionSettings,
     updateSessionSettings,
     updateProfile,
   } = useAuth();
+  const canManageHallSettings = hasPermission(STAFF_PERMISSIONS.MANAGE_HALL_SETTINGS);
+  const canManageStaff = hasPermission(STAFF_PERMISSIONS.MANAGE_STAFF);
+  const canManageBookings = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
+
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const initialTab = searchParams.get("tab") || "profile";
-  const [activeTab, setActiveTab] = useState<"profile" | "sessions" | "notifications" | "security" | "recycle-bin">(
-    ["profile", "sessions", "notifications", "security", "recycle-bin"].includes(initialTab)
-      ? (initialTab as any)
-      : "profile"
+  const initialTab = searchParams.get("tab") || "";
+  type SettingsTab = "profile" | "sessions" | "notifications" | "security" | "staff" | "recycle-bin";
+
+  const isTabAllowed = (tab: string): tab is SettingsTab => {
+    if (["profile", "sessions", "notifications", "security"].includes(tab)) {
+      return canManageHallSettings;
+    }
+    if (tab === "staff") return canManageStaff;
+    if (tab === "recycle-bin") return canManageBookings;
+    return false;
+  };
+
+  const firstAllowedTab: SettingsTab = canManageHallSettings
+    ? "profile"
+    : canManageStaff
+    ? "staff"
+    : "recycle-bin";
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    isTabAllowed(initialTab) ? initialTab : firstAllowedTab
   );
 
   useEffect(() => {
     const tab = searchParams.get("tab");
-    if (tab && ["profile", "sessions", "notifications", "security", "recycle-bin"].includes(tab)) {
-      setActiveTab(tab as any);
+    if (tab && isTabAllowed(tab)) {
+      setActiveTab(tab);
+    } else if (!isTabAllowed(activeTab)) {
+      setActiveTab(firstAllowedTab);
     }
-  }, [searchParams]);
+  }, [searchParams, canManageHallSettings, canManageStaff, canManageBookings]);
 
   // Recycle Bin Query
   const { data: recycleBinData, isLoading: isLoadingRecycle } = useQuery({
@@ -59,6 +85,7 @@ export default function OwnerSettingsPage() {
       const res = await bookingApi.getRecycleBin();
       return (res as any)?.bookings || [];
     },
+    enabled: canManageBookings,
   });
 
   const restoreMutation = useMutation({
@@ -350,7 +377,14 @@ export default function OwnerSettingsPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl select-none font-sans">
+    <PermissionGuard
+      required={[
+        STAFF_PERMISSIONS.MANAGE_HALL_SETTINGS,
+        STAFF_PERMISSIONS.MANAGE_STAFF,
+        STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+      ]}
+    >
+      <div className="space-y-6 max-w-5xl select-none font-sans">
       {/* ============================================================== */}
       {/* 1. TOP HEADER (Editorial luxury styling)                       */}
       {/* ============================================================== */}
@@ -376,73 +410,93 @@ export default function OwnerSettingsPage() {
       {/* 2. TABS ROW                                                    */}
       {/* ============================================================== */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-        <button
-          onClick={() => setActiveTab("profile")}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-            activeTab === "profile"
-              ? "bg-[#1e382b] text-white shadow-xs"
-              : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-          }`}
-        >
-          <Building2 className="h-4 w-4" />
-          <span>Hall Profile & Brand</span>
-        </button>
-        <button
-          onClick={() => setActiveTab("sessions")}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-            activeTab === "sessions"
-              ? "bg-[#1e382b] text-white shadow-xs"
-              : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-          }`}
-        >
-          <Clock className="h-4 w-4" />
-          <span>Day & Night Sessions</span>
-        </button>
-        <button
-          onClick={() => setActiveTab("notifications")}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-            activeTab === "notifications"
-              ? "bg-[#1e382b] text-white shadow-xs"
-              : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-          }`}
-        >
-          <Bell className="h-4 w-4" />
-          <span>Notifications</span>
-        </button>
-        <button
-          onClick={() => setActiveTab("security")}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-            activeTab === "security"
-              ? "bg-[#1e382b] text-white shadow-xs"
-              : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-          }`}
-        >
-          <Shield className="h-4 w-4" />
-          <span>Security</span>
-        </button>
+        {canManageHallSettings && (
+          <>
+            <button
+              onClick={() => setActiveTab("profile")}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+                activeTab === "profile"
+                  ? "bg-[#1e382b] text-white shadow-xs"
+                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+              }`}
+            >
+              <Building2 className="h-4 w-4" />
+              <span>Hall Profile & Brand</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("sessions")}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+                activeTab === "sessions"
+                  ? "bg-[#1e382b] text-white shadow-xs"
+                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+              }`}
+            >
+              <Clock className="h-4 w-4" />
+              <span>Day & Night Sessions</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("notifications")}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+                activeTab === "notifications"
+                  ? "bg-[#1e382b] text-white shadow-xs"
+                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+              }`}
+            >
+              <Bell className="h-4 w-4" />
+              <span>Notifications</span>
+            </button>
+            <button
+              onClick={() => setActiveTab("security")}
+              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+                activeTab === "security"
+                  ? "bg-[#1e382b] text-white shadow-xs"
+                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+              }`}
+            >
+              <Shield className="h-4 w-4" />
+              <span>Security</span>
+            </button>
+          </>
+        )}
 
-        <button
-          onClick={() => setActiveTab("recycle-bin")}
-          className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-            activeTab === "recycle-bin"
-              ? "bg-[#1e382b] text-white shadow-xs"
-              : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-          }`}
-        >
-          <Trash2 className="h-4 w-4" />
-          <span>Recycle Bin</span>
-          {recycleBinData && recycleBinData.length > 0 && (
-            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none">
-              {recycleBinData.length}
-            </span>
-          )}
-        </button>
+        {canManageStaff && (
+          <button
+            onClick={() => setActiveTab("staff")}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+              activeTab === "staff"
+                ? "bg-[#1e382b] text-white shadow-xs"
+                : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            <span>Staff Management</span>
+          </button>
+        )}
+
+        {canManageBookings && (
+          <button
+            onClick={() => setActiveTab("recycle-bin")}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
+              activeTab === "recycle-bin"
+                ? "bg-[#1e382b] text-white shadow-xs"
+                : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
+            }`}
+          >
+            <Trash2 className="h-4 w-4" />
+            <span>Recycle Bin</span>
+            {recycleBinData && recycleBinData.length > 0 && (
+              <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none">
+                {recycleBinData.length}
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
       {/* ============================================================== */}
       {/* 3. TAB CONTENT: BRAND & PROFILE                                */}
       {/* ============================================================== */}
-      {activeTab === "profile" && (
+      {activeTab === "profile" && canManageHallSettings && (
         <form onSubmit={handleSaveProfile} className="space-y-6">
           <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 sm:p-7 space-y-6 shadow-2xs">
             <div className="pb-4 border-b border-[#e5ded4]">
@@ -951,9 +1005,14 @@ export default function OwnerSettingsPage() {
       )}
 
       {/* ============================================================== */}
-      {/* 7. TAB CONTENT: RECYCLE BIN                                    */}
+      {/* 7. TAB CONTENT: STAFF MANAGEMENT                               */}
       {/* ============================================================== */}
-      {activeTab === "recycle-bin" && (
+      {activeTab === "staff" && canManageStaff && <StaffManagementPanel />}
+
+      {/* ============================================================== */}
+      {/* 8. TAB CONTENT: RECYCLE BIN                                    */}
+      {/* ============================================================== */}
+      {activeTab === "recycle-bin" && canManageBookings && (
         <div className="space-y-6">
           <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 sm:p-7 space-y-6 shadow-2xs">
             {/* Header Banner */}
@@ -1136,6 +1195,7 @@ export default function OwnerSettingsPage() {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </PermissionGuard>
   );
 }

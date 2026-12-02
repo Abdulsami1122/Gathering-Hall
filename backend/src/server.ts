@@ -2,6 +2,7 @@ import app from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 import { startHoldExpirationScheduler } from "./jobs/hold-expiration.job.js";
+import { ensureStaffSchema } from "./utils/staffSchema.js";
 
 const PORT = env.PORT;
 
@@ -13,6 +14,7 @@ async function bootstrap() {
   // Check Prisma database connectivity
   try {
     await prisma.$queryRaw`SELECT 1`;
+    await ensureStaffSchema();
     console.log("✓ PostgreSQL Database (Prisma): Connected");
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

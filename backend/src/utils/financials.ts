@@ -7,18 +7,53 @@ export type StandardPaymentStatus =
   | "Cancelled"
   | "Cleared";
 
+export type RefundStatusLabel =
+  | "No Refund"
+  | "Pending Refund"
+  | "Partially Refunded"
+  | "Fully Refunded";
+
+export interface RefundSummaryInput {
+  amount: number | string | { toNumber?: () => number };
+  status?: string | null;
+}
+
 export interface BookingFinancialSummary {
   totalBookingAmount: number;
   totalPaid: number;
   waivedAmount: number;
   remainingBalance: number;
   netAgreedRevenue: number;
+  totalRefunded: number;
+  pendingRefundAmount: number;
+  netRetainedAmount: number;
+  refundableBalance: number;
+  refundStatus: RefundStatusLabel;
   paymentStatus: StandardPaymentStatus;
+}
+
+export function computeRefundStatus(params: {
+  totalReceived: number;
+  totalRefunded: number;
+  pendingRefundAmount: number;
+}): RefundStatusLabel {
+  const { totalReceived, totalRefunded, pendingRefundAmount } = params;
+  if (totalReceived > 0 && totalRefunded >= totalReceived) {
+    return "Fully Refunded";
+  }
+  if (totalRefunded > 0) {
+    return "Partially Refunded";
+  }
+  if (pendingRefundAmount > 0) {
+    return "Pending Refund";
+  }
+  return "No Refund";
 }
 
 /**
  * Single source of truth for booking financial math:
  * Remaining Balance = Total Booking - Actual Payments - Waived Amount
+ * Net Retained Amount = Actual Payments Received - Completed Refunds
  */
 export function computeBookingFinancials(input: {
   totalAmount: number | string | { toNumber?: () => number } | null | undefined;
@@ -26,6 +61,7 @@ export function computeBookingFinancials(input: {
   waivedAmount?: number | string | { toNumber?: () => number } | null;
   status?: string | null;
   payments?: Array<{ amount: number | string | { toNumber?: () => number }; status?: string }>;
+  refunds?: RefundSummaryInput[];
 }): BookingFinancialSummary {
   const totalBookingAmount = Math.max(0, Number(input.totalAmount || 0));
 
@@ -36,6 +72,28 @@ export function computeBookingFinancials(input: {
       .reduce((acc, p) => acc + Number(p.amount || 0), 0);
   }
   totalPaid = Math.max(0, totalPaid);
+
+  const refundsList = Array.isArray(input.refunds) ? input.refunds : [];
+  const totalRefunded = Math.max(
+    0,
+    refundsList
+      .filter((r) => (r.status || "COMPLETED").toUpperCase() === "COMPLETED")
+      .reduce((acc, r) => acc + Number(r.amount || 0), 0)
+  );
+  const pendingRefundAmount = Math.max(
+    0,
+    refundsList
+      .filter((r) => (r.status || "").toUpperCase() === "PENDING")
+      .reduce((acc, r) => acc + Number(r.amount || 0), 0)
+  );
+
+  const netRetainedAmount = Math.max(0, totalPaid - totalRefunded);
+  const refundableBalance = Math.max(0, totalPaid - totalRefunded - pendingRefundAmount);
+  const refundStatus = computeRefundStatus({
+    totalReceived: totalPaid,
+    totalRefunded,
+    pendingRefundAmount,
+  });
 
   const waivedAmount = Math.max(0, Number(input.waivedAmount || 0));
   const remainingBalance = Math.max(0, totalBookingAmount - totalPaid - waivedAmount);
@@ -65,6 +123,11 @@ export function computeBookingFinancials(input: {
     waivedAmount,
     remainingBalance,
     netAgreedRevenue,
+    totalRefunded,
+    pendingRefundAmount,
+    netRetainedAmount,
+    refundableBalance,
+    refundStatus,
     paymentStatus,
   };
 }

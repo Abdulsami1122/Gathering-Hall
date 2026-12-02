@@ -63,6 +63,12 @@ model User {
   password      String
   role          Role           @default(HALL_OWNER)
   status        OwnerStatus    @default(PENDING)
+  isStaff       Boolean        @default(false)
+  ownerId       String?
+  owner         User?          @relation("OwnerStaff", fields: [ownerId], references: [id], onDelete: Cascade)
+  staffMembers  User[]         @relation("OwnerStaff")
+  permissions   String[]       @default([])
+  isActive      Boolean        @default(true)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -71,6 +77,7 @@ model User {
   refreshTokens RefreshToken[]
   auditLogs     AuditLog[]
 
+  @@index([ownerId])
   @@map("users")
 }
 
@@ -142,13 +149,16 @@ model Booking {
   holdExpiresAt    DateTime?
   commissionRate   Decimal         @default(0) @db.Decimal(5, 2)
   commissionAmount Decimal         @default(0) @db.Decimal(12, 2)
-  notes            String?
-  isDeleted        Boolean         @default(false)
-  deletedAt        DateTime?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  notes              String?
+  cancellationReason String?
+  cancelledAt        DateTime?
+  isDeleted          Boolean         @default(false)
+  deletedAt          DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   payments         Payment[]
+  refunds          Refund[]
   history          BookingHistory[]
 
   @@index([hallId])
@@ -173,6 +183,27 @@ model Payment {
 
   @@index([bookingId])
   @@map("payments")
+}
+
+model Refund {
+  id              String   @id @default(uuid())
+  refundNumber    String   @unique
+  bookingId       String
+  booking         Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  amount          Decimal  @db.Decimal(12, 2)
+  refundDate      DateTime @default(now())
+  method          String   @default("CASH")
+  referenceNumber String?
+  reason          String
+  status          String   @default("COMPLETED") // PENDING | COMPLETED
+  processedBy     String
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([bookingId])
+  @@index([status])
+  @@map("refunds")
 }
 
 model CommissionSetting {

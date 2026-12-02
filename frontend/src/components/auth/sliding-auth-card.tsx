@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
 import { authApi } from "@/services/api/auth.api";
+import { getFirstAllowedDashboardRoute } from "@/lib/permissions";
 import { settingsApi, PublicSupportSettings } from "@/services/api/settings.api";
 import { Modal } from "@/components/ui/modal";
 import {
@@ -112,6 +113,8 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
         } else {
           router.push("/dashboard");
         }
+      } else if (user.role === "STAFF") {
+        router.push(getFirstAllowedDashboardRoute(user));
       } else {
         router.push("/dashboard");
       }

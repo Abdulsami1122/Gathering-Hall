@@ -30,11 +30,25 @@ export class BookingController {
       const eventDate = req.query.eventDate as string | undefined;
       const startDate = req.query.startDate as string | undefined;
       const endDate = req.query.endDate as string | undefined;
+      const createdStartDate = req.query.createdStartDate as string | undefined;
+      const createdEndDate = req.query.createdEndDate as string | undefined;
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 20;
 
       const result = await bookingService.getAllBookings(
-        { hallId, ownerId, status, search, eventDate, startDate, endDate, page, limit },
+        {
+          hallId,
+          ownerId,
+          status,
+          search,
+          eventDate,
+          startDate,
+          endDate,
+          createdStartDate,
+          createdEndDate,
+          page,
+          limit,
+        },
         req.user
       );
       apiSuccess(res, result);
@@ -52,6 +66,20 @@ export class BookingController {
       const id = req.params.id as string;
       const booking = await bookingService.getBookingById(id, req.user);
       apiSuccess(res, { booking });
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      const id = req.params.id as string;
+      const booking = await bookingService.updateBooking(id, req.body, req.user);
+      apiSuccess(res, { booking }, "Booking updated successfully");
     } catch (err: unknown) {
       next(err);
     }
@@ -78,9 +106,8 @@ export class BookingController {
         return;
       }
       const id = req.params.id as string;
-      const reason = req.body?.reason;
-      const booking = await bookingService.cancelBooking(id, req.user, reason);
-      apiSuccess(res, { booking }, "Booking cancelled and date released");
+      const result = await bookingService.cancelBooking(id, req.user, req.body);
+      apiSuccess(res, result, "Booking cancelled and date released");
     } catch (err: unknown) {
       next(err);
     }

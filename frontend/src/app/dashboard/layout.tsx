@@ -8,6 +8,7 @@ import { useAuth } from "@/context/auth-context";
 import { hallApi } from "@/services/api/hall.api";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { STAFF_PERMISSIONS, StaffPermission } from "@/lib/permissions";
 import {
   LayoutDashboard,
   Building2,
@@ -31,40 +32,127 @@ import {
   Plus,
 } from "lucide-react";
 
-const NAV_ITEMS = [
-  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Availability Calendar", href: "/dashboard/calendar", icon: CalendarDays },
-  { name: "Bookings", href: "/dashboard/bookings", icon: CalendarCheck2 },
-  { name: "Customers & Ledger", href: "/dashboard/customers", icon: Users },
-  { name: "Payments", href: "/dashboard/payments", icon: CreditCard },
-  { name: "Income Reports", href: "/dashboard/reports", icon: BarChart3 },
-  { name: "Settings", href: "/dashboard/settings", icon: Settings },
+const NAV_ITEMS: {
+  name: string;
+  href: string;
+  icon: any;
+  requiredPerms: StaffPermission[];
+}[] = [
+  {
+    name: "Overview",
+    href: "/dashboard",
+    icon: LayoutDashboard,
+    requiredPerms: [STAFF_PERMISSIONS.DASHBOARD_ACCESS],
+  },
+  {
+    name: "Availability Calendar",
+    href: "/dashboard/calendar",
+    icon: CalendarDays,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_CALENDAR],
+  },
+  {
+    name: "Bookings",
+    href: "/dashboard/bookings",
+    icon: CalendarCheck2,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS],
+  },
+  {
+    name: "Customers & Ledger",
+    href: "/dashboard/customers",
+    icon: Users,
+    requiredPerms: [
+      STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+      STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+      STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+    ],
+  },
+  {
+    name: "Payments",
+    href: "/dashboard/payments",
+    icon: CreditCard,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_PAYMENTS, STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY],
+  },
+  {
+    name: "Income Reports",
+    href: "/dashboard/reports",
+    icon: BarChart3,
+    requiredPerms: [STAFF_PERMISSIONS.VIEW_REPORTS],
+  },
+  {
+    name: "Settings",
+    href: "/dashboard/settings",
+    icon: Settings,
+    requiredPerms: [
+      STAFF_PERMISSIONS.MANAGE_HALL_SETTINGS,
+      STAFF_PERMISSIONS.MANAGE_STAFF,
+      STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+    ],
+  },
 ];
 
-const MOBILE_BOTTOM_NAV = [
-  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Calendar", href: "/dashboard/calendar", icon: CalendarDays },
-  { name: "Bookings", href: "/dashboard/bookings", icon: CalendarCheck2 },
-  { name: "Payments", href: "/dashboard/payments", icon: CreditCard },
-  { name: "Customers", href: "/dashboard/customers", icon: Users },
+const MOBILE_BOTTOM_NAV: {
+  name: string;
+  href: string;
+  icon: any;
+  requiredPerms: StaffPermission[];
+}[] = [
+  {
+    name: "Overview",
+    href: "/dashboard",
+    icon: LayoutDashboard,
+    requiredPerms: [STAFF_PERMISSIONS.DASHBOARD_ACCESS],
+  },
+  {
+    name: "Calendar",
+    href: "/dashboard/calendar",
+    icon: CalendarDays,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_CALENDAR],
+  },
+  {
+    name: "Bookings",
+    href: "/dashboard/bookings",
+    icon: CalendarCheck2,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_BOOKINGS],
+  },
+  {
+    name: "Payments",
+    href: "/dashboard/payments",
+    icon: CreditCard,
+    requiredPerms: [STAFF_PERMISSIONS.MANAGE_PAYMENTS, STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY],
+  },
+  {
+    name: "Customers",
+    href: "/dashboard/customers",
+    icon: Users,
+    requiredPerms: [
+      STAFF_PERMISSIONS.MANAGE_BOOKINGS,
+      STAFF_PERMISSIONS.MANAGE_PAYMENTS,
+      STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
+    ],
+  },
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, logout, brandSettings, updateBrandSettings } = useAuth();
+  const { user, isLoading, logout, hasPermission, brandSettings, updateBrandSettings } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Ensure the active owner's single hall name is always synced in the sidebar immediately after login/account switch
+  const visibleNavItems = NAV_ITEMS.filter((item) => hasPermission(item.requiredPerms));
+  const visibleMobileNavItems = MOBILE_BOTTOM_NAV.filter((item) =>
+    hasPermission(item.requiredPerms)
+  );
+
+  // Ensure the active owner/staff hall name is synced in the sidebar immediately after login/account switch
   const { data: ownerHallData } = useQuery({
-    queryKey: ["owner-hall-single", user?.id],
+    queryKey: ["owner-hall-single", user?.ownerId || user?.id],
     queryFn: async () => {
       const res = await hallApi.getAll();
       const list = (res as any)?.halls || [];
       return list[0] || null;
     },
-    enabled: !!user && user.role === "HALL_OWNER",
+    enabled: !!user && (user.role === "HALL_OWNER" || user.role === "STAFF"),
   });
 
   useEffect(() => {
@@ -205,7 +293,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Navigation Items with matching Frosted Glass Sheen */}
         {!sidebarCollapsed ? (
           <nav className="flex-1 space-y-1 p-3 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
               return (
@@ -232,7 +320,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </nav>
         ) : (
           <nav className="flex-1 space-y-2 py-2 overflow-visible">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
               return (
@@ -325,7 +413,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           {/* Right Header Controls */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Functional Real-Time Notification Bell Dropdown */}
-            <NotificationBell role="HALL_OWNER" />
+            <NotificationBell role={user.role === "STAFF" ? "STAFF" : "HALL_OWNER"} />
 
             {/* User Profile Avatar */}
             <div className="flex items-center gap-2 pl-2 border-l border-[#e5ded4] shrink-0">
@@ -334,7 +422,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
               <div className="hidden md:block">
                 <p className="text-xs font-bold text-[#1f2421] leading-tight">{user.name}</p>
-                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">Hall Owner</p>
+                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">
+                  {user.role === "STAFF" ? "Staff Member" : "Hall Owner"}
+                </p>
               </div>
             </div>
           </div>
@@ -388,7 +478,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
 
             <nav className="flex-1 space-y-1.5 overflow-y-auto overscroll-contain py-2 pr-1">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.href;
                 return (
@@ -441,7 +531,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
         {/* Mobile Bottom Navigation Dock */}
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#faf7f2]/95 backdrop-blur-md border-t border-[#e5ded4] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 py-1.5 flex items-center justify-around">
-          {MOBILE_BOTTOM_NAV.map((item) => {
+          {visibleMobileNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
             return (

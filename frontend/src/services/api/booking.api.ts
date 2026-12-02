@@ -17,6 +17,13 @@ export interface Booking {
   waivedAmount?: number;
   remainingAmount: number;
   netAgreedRevenue?: number;
+  totalRefunded?: number;
+  pendingRefundAmount?: number;
+  netRetainedAmount?: number;
+  refundableBalance?: number;
+  refundStatus?: "No Refund" | "Pending Refund" | "Partially Refunded" | "Fully Refunded";
+  cancellationReason?: string | null;
+  cancelledAt?: string | null;
   paymentStatus?: string;
   waiveReason?: string | null;
   waivedAt?: string | null;
@@ -31,6 +38,7 @@ export interface Booking {
   hall?: { id: string; name: string; city: string; owner?: { id: string; name: string; phone: string | null } };
   customer?: any;
   payments?: any[];
+  refunds?: any[];
   history?: any[];
 }
 
@@ -68,6 +76,8 @@ export const bookingApi = {
     eventDate?: string;
     startDate?: string;
     endDate?: string;
+    createdStartDate?: string;
+    createdEndDate?: string;
     page?: number;
     limit?: number;
   }) {
@@ -103,8 +113,45 @@ export const bookingApi = {
     return api.patch<{ booking: Booking }>(`/bookings/${id}/confirm`, data || {});
   },
 
-  async cancel(id: string, reason?: string) {
-    return api.patch<{ booking: Booking }>(`/bookings/${id}/cancel`, { reason });
+  async update(
+    id: string,
+    data: {
+      eventDate?: string;
+      session?: "DAY" | "NIGHT";
+      eventType?: string;
+      totalAmount?: number;
+      customerName?: string;
+      customerPhone?: string;
+      customerEmail?: string | null;
+      customerAddress?: string | null;
+      notes?: string | null;
+      confirmFinancialChange?: boolean;
+      confirmFullyPaidEdit?: boolean;
+    }
+  ) {
+    return api.put<{ booking: Booking }>(`/bookings/${id}`, data);
+  },
+
+  async cancel(
+    id: string,
+    payload:
+      | string
+      | {
+          reason: string;
+          confirmed: boolean;
+          refund?: {
+            amount: number;
+            method: string;
+            refundDate?: string | null;
+            referenceNumber?: string | null;
+            status?: "PENDING" | "COMPLETED";
+            notes?: string | null;
+          };
+        }
+  ) {
+    const body =
+      typeof payload === "string" ? { reason: payload, confirmed: true } : payload;
+    return api.patch<{ booking: Booking; refund?: any }>(`/bookings/${id}/cancel`, body);
   },
 
   async extendHold(id: string, additionalHours: number = 24) {

@@ -1,7 +1,9 @@
 import { prisma } from "../config/prisma.js";
-import { Role, Prisma, PaymentStatus } from "@prisma/client";
+import { Prisma, PaymentStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
 import { computeAccountStatus, computeBookingFinancials } from "../utils/financials.js";
+import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
+import { refundService } from "./refund.service.js";
 
 export class CustomerService {
   async getAllCustomers(
@@ -26,9 +28,9 @@ export class CustomerService {
       },
     };
 
-    // STRICT RBAC: Hall Owner only accesses their own customers
-    if (user.role === Role.HALL_OWNER) {
-      where.ownerId = user.userId;
+    // STRICT RBAC: Hall Owner / Staff only access their own owner's customers
+    if (isOwnerOrStaff(user)) {
+      where.ownerId = getEffectiveOwnerId(user);
     }
 
     if (params.search) {
@@ -61,6 +63,7 @@ export class CustomerService {
         const bookings = await prisma.booking.findMany({
           where: { customerId: c.id, ...bookingDateFilter },
           select: {
+            id: true,
             totalAmount: true,
             advanceAmount: true,
             waivedAmount: true,
@@ -73,29 +76,47 @@ export class CustomerService {
           },
         });
 
+        const refundsMap = await refundService.getRefundsByBookingIds(bookings.map((b) => b.id));
+
         let totalGrossAmount = 0;
         let totalWaived = 0;
         let totalNetAgreedAmount = 0;
         let totalAdvancePaid = 0;
+        let totalRefunded = 0;
+        let pendingRefundAmount = 0;
         let totalRemaining = 0;
 
         for (const b of bookings) {
+          const fin = computeBookingFinancials({ ...b, refunds: refundsMap[b.id] || [] });
+          // Preserved payments and refunds across all bookings (including cancelled)
+          totalAdvancePaid += fin.totalPaid;
+          totalRefunded += fin.totalRefunded;
+          pendingRefundAmount += fin.pendingRefundAmount;
+
           if (b.status === "CONFIRMED" || b.status === "HOLD") {
-            const fin = computeBookingFinancials(b);
             totalGrossAmount += fin.totalBookingAmount;
             totalWaived += fin.waivedAmount;
             totalNetAgreedAmount += fin.netAgreedRevenue;
-            totalAdvancePaid += fin.totalPaid;
             totalRemaining += fin.remainingBalance;
           }
         }
 
-        const accountStatus = computeAccountStatus({
-          totalBookingAmount: totalGrossAmount,
-          totalPaid: totalAdvancePaid,
-          totalWaived,
-          remainingBalance: totalRemaining,
-        });
+        const netRetainedAmount = Math.max(0, totalAdvancePaid - totalRefunded);
+        const allCancelled = bookings.length > 0 && bookings.every((b) => b.status === "CANCELLED");
+        const accountStatus = allCancelled
+          ? totalRefunded >= totalAdvancePaid && totalAdvancePaid > 0
+            ? "Fully Refunded"
+            : totalRefunded > 0
+            ? "Partially Refunded"
+            : pendingRefundAmount > 0
+            ? "Pending Refund"
+            : "Cancelled"
+          : computeAccountStatus({
+              totalBookingAmount: totalGrossAmount,
+              totalPaid: totalAdvancePaid,
+              totalWaived,
+              remainingBalance: totalRemaining,
+            });
 
         return {
           id: c.id,
@@ -110,6 +131,9 @@ export class CustomerService {
           totalNetAgreedAmount,
           totalAdvancePaid,
           totalPaid: totalAdvancePaid,
+          totalRefunded,
+          pendingRefundAmount,
+          netRetainedAmount,
           totalRemaining,
           accountStatus,
           createdAt: c.createdAt,
@@ -163,15 +187,21 @@ export class CustomerService {
     }
 
     // STRICT OWNERSHIP CHECK
-    if (user.role === Role.HALL_OWNER && customer.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && customer.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not have permission to view this customer.");
     }
 
-    // Calculate customer ledger totals (Total Booking, Total Paid, Total Waived, Balance Due)
+    const refundsMap = await refundService.getRefundsByBookingIds(
+      customer.bookings.map((b) => b.id)
+    );
+
+    // Calculate customer ledger totals (Total Booking, Total Paid, Total Waived, Total Refunded, Balance Due)
     let totalGrossBilled = 0;
     let totalWaived = 0;
     let totalNetAgreed = 0;
     let totalPaid = 0;
+    let totalRefunded = 0;
+    let pendingRefundAmount = 0;
     let totalRemaining = 0;
     const waivers: Array<{
       id: string;
@@ -184,14 +214,37 @@ export class CustomerService {
       reason: string;
       waivedAt: Date;
     }> = [];
+    const allPayments: any[] = [];
+    const allRefunds: any[] = [];
 
     const enrichedBookings = customer.bookings.map((b) => {
-      const fin = computeBookingFinancials(b);
+      const bookingRefunds = refundsMap[b.id] || [];
+      const fin = computeBookingFinancials({ ...b, refunds: bookingRefunds });
+      totalPaid += fin.totalPaid;
+      totalRefunded += fin.totalRefunded;
+      pendingRefundAmount += fin.pendingRefundAmount;
+
+      for (const p of b.payments || []) {
+        allPayments.push({
+          ...p,
+          bookingNumber: b.bookingNumber,
+          hallName: b.hall?.name || "Hall",
+          eventDate: b.eventDate,
+        });
+      }
+      for (const rf of bookingRefunds) {
+        allRefunds.push({
+          ...rf,
+          bookingNumber: b.bookingNumber,
+          hallName: b.hall?.name || "Hall",
+          eventDate: b.eventDate,
+        });
+      }
+
       if (b.status === "CONFIRMED" || b.status === "HOLD") {
         totalGrossBilled += fin.totalBookingAmount;
         totalWaived += fin.waivedAmount;
         totalNetAgreed += fin.netAgreedRevenue;
-        totalPaid += fin.totalPaid;
         totalRemaining += fin.remainingBalance;
 
         if (fin.waivedAmount > 0) {
@@ -211,20 +264,36 @@ export class CustomerService {
 
       return {
         ...b,
+        refunds: bookingRefunds,
         totalBookingAmount: fin.totalBookingAmount,
         totalPaid: fin.totalPaid,
         waivedAmount: fin.waivedAmount,
+        totalRefunded: fin.totalRefunded,
+        pendingRefundAmount: fin.pendingRefundAmount,
+        netRetainedAmount: fin.netRetainedAmount,
+        refundStatus: fin.refundStatus,
         remainingAmount: fin.remainingBalance,
         paymentStatus: fin.paymentStatus,
       };
     });
 
-    const accountStatus = computeAccountStatus({
-      totalBookingAmount: totalGrossBilled,
-      totalPaid,
-      totalWaived,
-      remainingBalance: totalRemaining,
-    });
+    const netRetainedAmount = Math.max(0, totalPaid - totalRefunded);
+    const allCancelled =
+      enrichedBookings.length > 0 && enrichedBookings.every((b) => b.status === "CANCELLED");
+    const accountStatus = allCancelled
+      ? totalRefunded >= totalPaid && totalPaid > 0
+        ? "Fully Refunded"
+        : totalRefunded > 0
+        ? "Partially Refunded"
+        : pendingRefundAmount > 0
+        ? "Pending Refund"
+        : "Cancelled"
+      : computeAccountStatus({
+          totalBookingAmount: totalGrossBilled,
+          totalPaid,
+          totalWaived,
+          remainingBalance: totalRemaining,
+        });
 
     return {
       customer: {
@@ -244,11 +313,16 @@ export class CustomerService {
         totalBilled: totalGrossBilled,
         totalNetAgreed,
         totalPaid,
+        totalRefunded,
+        pendingRefundAmount,
+        netRetainedAmount,
         totalRemaining,
         accountStatus,
         bookingsCount: enrichedBookings.length,
       },
       waivers,
+      payments: allPayments,
+      refunds: allRefunds,
       bookings: enrichedBookings,
     };
   }
@@ -263,7 +337,7 @@ export class CustomerService {
     if (!customer) {
       throw new Error("Customer not found.");
     }
-    if (user.role === Role.HALL_OWNER && customer.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && customer.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You cannot delete another owner's customer.");
     }
 
@@ -286,8 +360,8 @@ export class CustomerService {
 
   async cleanupInactiveCustomers(user: AuthPayload) {
     const where: Prisma.CustomerWhereInput = {};
-    if (user.role === Role.HALL_OWNER) {
-      where.ownerId = user.userId;
+    if (isOwnerOrStaff(user)) {
+      where.ownerId = getEffectiveOwnerId(user);
     }
     const customers = await prisma.customer.findMany({
       where,

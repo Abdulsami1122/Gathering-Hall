@@ -18,6 +18,9 @@ export interface Customer {
   totalNetAgreedAmount?: number;
   totalAdvancePaid?: number;
   totalPaid?: number;
+  totalRefunded?: number;
+  pendingRefundAmount?: number;
+  netRetainedAmount?: number;
   totalRemaining?: number;
   accountStatus?: string;
   _count?: { bookings: number };
@@ -44,12 +47,17 @@ export interface CustomerLedger {
   bookingsCount?: number;
   bookings: any[];
   waivers?: CustomerWaiverEntry[];
+  payments?: any[];
+  refunds?: any[];
   ledger?: {
     totalGrossBilled?: number;
     totalWaived?: number;
     totalBilled: number;
     totalNetAgreed?: number;
     totalPaid: number;
+    totalRefunded?: number;
+    pendingRefundAmount?: number;
+    netRetainedAmount?: number;
     totalRemaining: number;
     accountStatus?: string;
     bookingsCount: number;

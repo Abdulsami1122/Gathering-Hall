@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { hashPassword } from "../utils/password.js";
 import { Role, OwnerStatus, Prisma } from "@prisma/client";
+import { getStaffUserIds } from "../utils/staffSchema.js";
 
 export class OwnerService {
   async createOwner(data: {
@@ -62,8 +63,10 @@ export class OwnerService {
     const limit = Math.min(Math.max(params.limit || 10, 1), 100);
     const skip = (page - 1) * limit;
 
+    const staffIds = await getStaffUserIds();
     const where: Prisma.UserWhereInput = {
       role: Role.HALL_OWNER,
+      ...(staffIds.length > 0 ? { id: { notIn: staffIds } } : {}),
     };
 
     if (params.status) {
@@ -128,8 +131,13 @@ export class OwnerService {
   }
 
   async getOwnerById(id: string) {
+    const staffIds = await getStaffUserIds();
     const owner = await prisma.user.findFirst({
-      where: { id, role: Role.HALL_OWNER },
+      where: {
+        id,
+        role: Role.HALL_OWNER,
+        ...(staffIds.length > 0 ? { id: { notIn: staffIds } } : {}),
+      },
       include: {
         halls: {
           include: {
@@ -195,8 +203,13 @@ export class OwnerService {
     data: { name?: string; email?: string; phone?: string; status?: OwnerStatus },
     adminId: string
   ) {
+    const staffIds = await getStaffUserIds();
     const owner = await prisma.user.findFirst({
-      where: { id, role: Role.HALL_OWNER },
+      where: {
+        id,
+        role: Role.HALL_OWNER,
+        ...(staffIds.length > 0 ? { id: { notIn: staffIds } } : {}),
+      },
     });
     if (!owner) {
       throw new Error("Hall Owner not found.");
@@ -232,8 +245,13 @@ export class OwnerService {
   }
 
   async updateOwnerStatus(id: string, status: OwnerStatus, adminId: string) {
+    const staffIds = await getStaffUserIds();
     const owner = await prisma.user.findFirst({
-      where: { id, role: Role.HALL_OWNER },
+      where: {
+        id,
+        role: Role.HALL_OWNER,
+        ...(staffIds.length > 0 ? { id: { notIn: staffIds } } : {}),
+      },
     });
     if (!owner) {
       throw new Error("Hall Owner not found.");
@@ -263,8 +281,13 @@ export class OwnerService {
   }
 
   async resetOwnerPassword(id: string, newPassword: string, adminId: string) {
+    const staffIds = await getStaffUserIds();
     const owner = await prisma.user.findFirst({
-      where: { id, role: Role.HALL_OWNER },
+      where: {
+        id,
+        role: Role.HALL_OWNER,
+        ...(staffIds.length > 0 ? { id: { notIn: staffIds } } : {}),
+      },
     });
     if (!owner) {
       throw new Error("Hall Owner not found.");
@@ -298,8 +321,13 @@ export class OwnerService {
   }
 
   async getOwnerActivities(id: string) {
+    const staffIds = await getStaffUserIds();
     const owner = await prisma.user.findFirst({
-      where: { id, role: Role.HALL_OWNER },
+      where: {
+        id,
+        role: Role.HALL_OWNER,
+        ...(staffIds.length > 0 ? { id: { notIn: staffIds } } : {}),
+      },
     });
     if (!owner) {
       throw new Error("Hall Owner not found.");

@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { HallStatus, Role, Prisma } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
+import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
 
 export class HallService {
   async createHall(
@@ -33,13 +34,13 @@ export class HallService {
       }
       targetOwnerId = data.ownerId;
     } else {
-      // Hall Owner creates for themselves
-      targetOwnerId = user.userId;
+      // Hall Owner / authorized Staff resolves to owner's single hall
+      targetOwnerId = getEffectiveOwnerId(user);
 
       // STRICT SINGLE HALL ENFORCEMENT:
       // If the owner already has a hall, update their existing single hall instead of creating a second one
       const existing = await prisma.hall.findFirst({
-        where: { ownerId: user.userId },
+        where: { ownerId: targetOwnerId },
       });
       if (existing) {
         return this.updateHall(existing.id, data, user);
@@ -99,9 +100,9 @@ export class HallService {
 
     const where: Prisma.HallWhereInput = {};
 
-    // STRICT RBAC: Hall Owner can ONLY see their own halls!
-    if (user.role === Role.HALL_OWNER) {
-      where.ownerId = user.userId;
+    // STRICT RBAC: Hall Owner / Staff can ONLY see their own owner's halls!
+    if (isOwnerOrStaff(user)) {
+      where.ownerId = getEffectiveOwnerId(user);
     } else if (params.ownerId) {
       where.ownerId = params.ownerId;
     }
@@ -170,8 +171,8 @@ export class HallService {
       throw new Error("Hall not found.");
     }
 
-    // STRICT OWNERSHIP CHECK: Owner cannot view another owner's hall
-    if (user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+    // STRICT OWNERSHIP CHECK: Owner/Staff cannot view another owner's hall
+    if (isOwnerOrStaff(user) && hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You do not own this hall.");
     }
 
@@ -201,7 +202,7 @@ export class HallService {
     }
 
     // STRICT OWNERSHIP CHECK
-    if (user.role === Role.HALL_OWNER && existing.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && existing.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You cannot edit another owner's hall.");
     }
 
@@ -249,7 +250,7 @@ export class HallService {
       throw new Error("Hall not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You cannot modify another owner's hall.");
     }
 
@@ -290,7 +291,7 @@ export class HallService {
       throw new Error("Hall not found.");
     }
 
-    if (user.role === Role.HALL_OWNER && hall.ownerId !== user.userId) {
+    if (isOwnerOrStaff(user) && hall.ownerId !== getEffectiveOwnerId(user)) {
       throw new Error("Access denied: You cannot delete another owner's hall.");
     }
 
