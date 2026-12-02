@@ -9,7 +9,35 @@ export interface CommissionSetting {
   updatedAt: string;
 }
 
+export interface PublicSupportSettings {
+  supportEmail: string;
+  supportPhone: string;
+  supportWhatsApp: string;
+}
+
+export interface SystemSettings extends PublicSupportSettings {
+  id?: string;
+  platformName: string;
+  maintenanceMode: boolean;
+  instantHallApproval: boolean;
+  minPasswordLength: number;
+  sessionTimeoutDays: number;
+  updatedAt?: string;
+}
+
 export const settingsApi = {
+  async getPublicSupport() {
+    return api.get<{ support: PublicSupportSettings }>("/settings/support");
+  },
+
+  async getSystemSettings() {
+    return api.get<{ settings: SystemSettings }>("/settings/system");
+  },
+
+  async updateSystemSettings(payload: Partial<SystemSettings>) {
+    return api.put<{ settings: SystemSettings; message?: string }>("/settings/system", payload);
+  },
+
   async getCommission() {
     return api.get<{ commission: CommissionSetting }>("/settings/commission");
   },

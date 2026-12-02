@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { settingsApi } from "@/services/api/settings.api";
 import {
   ShieldCheck,
   Server,
@@ -17,6 +19,7 @@ import {
 } from "lucide-react";
 
 export default function SuperAdminSystemSettingsPage() {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"platform" | "security" | "infrastructure">("platform");
   const [platformName, setPlatformName] = useState("Chamkani Gathering Hall Management");
   const [supportPhone, setSupportPhone] = useState("+92 300 1234567");
@@ -28,44 +31,92 @@ export default function SuperAdminSystemSettingsPage() {
   const [sessionTimeoutDays, setSessionTimeoutDays] = useState(30);
   const [statusMsg, setStatusMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Load saved system settings from localStorage on mount
+  const { data: systemData } = useQuery({
+    queryKey: ["super-admin-system-settings"],
+    queryFn: () => settingsApi.getSystemSettings(),
+  });
+
+  // Load saved system settings from backend (and fall back to localStorage)
   useEffect(() => {
+    if (systemData?.settings) {
+      const s = systemData.settings;
+      if (s.platformName) setPlatformName(s.platformName);
+      setSupportPhone(s.supportPhone ?? "");
+      setSupportEmail(s.supportEmail ?? "");
+      setSupportWhatsApp(s.supportWhatsApp ?? "");
+      if (typeof s.maintenanceMode === "boolean") setMaintenanceMode(s.maintenanceMode);
+      if (typeof s.instantHallApproval === "boolean") setInstantHallApproval(s.instantHallApproval);
+      if (s.minPasswordLength) setMinPasswordLength(s.minPasswordLength);
+      if (s.sessionTimeoutDays) setSessionTimeoutDays(s.sessionTimeoutDays);
+      try {
+        localStorage.setItem("gathering_hall_system_settings", JSON.stringify(s));
+      } catch {}
+      return;
+    }
+
     try {
       const saved = localStorage.getItem("gathering_hall_system_settings");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.platformName) setPlatformName(parsed.platformName);
-        if (parsed.supportPhone) setSupportPhone(parsed.supportPhone);
-        if (parsed.supportEmail) setSupportEmail(parsed.supportEmail);
-        if (parsed.supportWhatsApp) setSupportWhatsApp(parsed.supportWhatsApp);
+        if (typeof parsed.supportPhone === "string") setSupportPhone(parsed.supportPhone);
+        if (typeof parsed.supportEmail === "string") setSupportEmail(parsed.supportEmail);
+        if (typeof parsed.supportWhatsApp === "string") setSupportWhatsApp(parsed.supportWhatsApp);
         if (typeof parsed.maintenanceMode === "boolean") setMaintenanceMode(parsed.maintenanceMode);
         if (typeof parsed.instantHallApproval === "boolean") setInstantHallApproval(parsed.instantHallApproval);
         if (parsed.minPasswordLength) setMinPasswordLength(parsed.minPasswordLength);
         if (parsed.sessionTimeoutDays) setSessionTimeoutDays(parsed.sessionTimeoutDays);
       }
     } catch {}
-  }, []);
+  }, [systemData]);
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: {
+      platformName: string;
+      supportPhone: string;
+      supportEmail: string;
+      supportWhatsApp: string;
+      maintenanceMode: boolean;
+      instantHallApproval: boolean;
+      minPasswordLength: number;
+      sessionTimeoutDays: number;
+    }) => settingsApi.updateSystemSettings(payload),
+    onSuccess: (res, variables) => {
+      const merged = res?.settings || { ...variables, updatedAt: new Date().toISOString() };
+      try {
+        localStorage.setItem("gathering_hall_system_settings", JSON.stringify(merged));
+      } catch {}
+      queryClient.invalidateQueries({ queryKey: ["super-admin-system-settings"] });
+      queryClient.invalidateQueries({ queryKey: ["public-support-settings"] });
+      setStatusMsg({
+        type: "success",
+        text: "System & login support settings saved successfully!",
+      });
+      setTimeout(() => setStatusMsg(null), 4000);
+    },
+    onError: (err: unknown) => {
+      const rawMsg = err instanceof Error ? err.message : "Failed to save system settings.";
+      const msg =
+        rawMsg === "Endpoint not found"
+          ? "Backend server needs a restart to load the new settings endpoint (stop backend and run: npm run dev:backend)."
+          : rawMsg;
+      setStatusMsg({ type: "error", text: msg });
+    },
+  });
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      const payload = {
-        platformName,
-        supportPhone,
-        supportEmail,
-        supportWhatsApp,
-        maintenanceMode,
-        instantHallApproval,
-        minPasswordLength,
-        sessionTimeoutDays,
-        updatedAt: new Date().toISOString(),
-      };
-      localStorage.setItem("gathering_hall_system_settings", JSON.stringify(payload));
-      setStatusMsg({ type: "success", text: "System-level settings saved successfully!" });
-      setTimeout(() => setStatusMsg(null), 4000);
-    } catch {
-      setStatusMsg({ type: "error", text: "Failed to persist system settings." });
-    }
+    setStatusMsg(null);
+    saveMutation.mutate({
+      platformName: platformName.trim(),
+      supportPhone: supportPhone.trim(),
+      supportEmail: supportEmail.trim(),
+      supportWhatsApp: supportWhatsApp.trim(),
+      maintenanceMode,
+      instantHallApproval,
+      minPasswordLength,
+      sessionTimeoutDays,
+    });
   };
 
   return (
@@ -186,51 +237,51 @@ export default function SuperAdminSystemSettingsPage() {
             <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 sm:p-7 space-y-5 shadow-2xs">
               <div className="pb-4 border-b border-[#e5ded4]">
                 <h3 className="font-serif text-xl text-[#1f2421] font-normal leading-tight">
-                  Hall Owner Support & Helpdesk Channels
+                  Login Page & Owner Support Channels
                 </h3>
                 <p className="text-xs text-[#7a6f60] font-normal mt-0.5">
-                  Direct phone, WhatsApp, and email channels provided to hall owners for assistance
+                  Email, Mobile Number, and WhatsApp Number displayed on the Login page footer and support contacts
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-[#1f2421]">Direct Support Phone</label>
+                  <label className="block text-xs font-bold text-[#1f2421]">Mobile Number</label>
                   <div className="relative mt-1.5">
                     <Phone className="h-4 w-4 text-[#7a7368] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      required
                       value={supportPhone}
                       onChange={(e) => setSupportPhone(e.target.value)}
+                      placeholder="+92 300 1234567"
                       className="w-full rounded-lg border border-[#d6cec3] bg-white pl-9 pr-3.5 py-2 text-xs text-[#1f2421] font-mono focus:border-[#1e382b] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#1f2421]">WhatsApp Assistance</label>
+                  <label className="block text-xs font-bold text-[#1f2421]">WhatsApp Number</label>
                   <div className="relative mt-1.5">
                     <MessageSquare className="h-4 w-4 text-[#1e382b] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      required
                       value={supportWhatsApp}
                       onChange={(e) => setSupportWhatsApp(e.target.value)}
+                      placeholder="+92 300 1234567"
                       className="w-full rounded-lg border border-[#d6cec3] bg-white pl-9 pr-3.5 py-2 text-xs text-[#1f2421] font-mono focus:border-[#1e382b] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-[#1f2421]">Official Support Email</label>
+                  <label className="block text-xs font-bold text-[#1f2421]">Support Email</label>
                   <div className="relative mt-1.5">
                     <Mail className="h-4 w-4 text-[#7a7368] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="email"
-                      required
                       value={supportEmail}
                       onChange={(e) => setSupportEmail(e.target.value)}
+                      placeholder="support@chamkani-halls.com"
                       className="w-full rounded-lg border border-[#d6cec3] bg-white pl-9 pr-3.5 py-2 text-xs text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
                     />
                   </div>
@@ -382,10 +433,11 @@ export default function SuperAdminSystemSettingsPage() {
           <div className="flex items-center justify-end gap-3 pt-1">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white active:scale-95 transition cursor-pointer shadow-xs"
+              disabled={saveMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white active:scale-95 transition cursor-pointer shadow-xs disabled:opacity-60"
             >
               <Save className="h-4 w-4" />
-              <span>Save System Settings</span>
+              <span>{saveMutation.isPending ? "Saving..." : "Save System Settings"}</span>
             </button>
           </div>
         )}

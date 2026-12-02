@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
 import { authApi } from "@/services/api/auth.api";
+import { settingsApi, PublicSupportSettings } from "@/services/api/settings.api";
 import { Modal } from "@/components/ui/modal";
 import {
   User,
@@ -17,6 +19,7 @@ import {
   CheckCircle2,
   X,
   HelpCircle,
+  MessageCircle,
 } from "lucide-react";
 
 interface SlidingAuthCardProps {
@@ -52,6 +55,44 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
 
   // Forgot Password Modal State
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
+
+  // Public Support Contact configured by Super Admin Settings
+  const [localFallbackSupport, setLocalFallbackSupport] = useState<PublicSupportSettings>({
+    supportEmail: "",
+    supportPhone: "",
+    supportWhatsApp: "",
+  });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("gathering_hall_system_settings");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setLocalFallbackSupport({
+          supportEmail: typeof parsed.supportEmail === "string" ? parsed.supportEmail : "",
+          supportPhone: typeof parsed.supportPhone === "string" ? parsed.supportPhone : "",
+          supportWhatsApp: typeof parsed.supportWhatsApp === "string" ? parsed.supportWhatsApp : "",
+        });
+      }
+    } catch {}
+  }, []);
+
+  const { data: supportData } = useQuery({
+    queryKey: ["public-support-settings"],
+    queryFn: () => settingsApi.getPublicSupport(),
+    staleTime: 30_000,
+    retry: 1,
+  });
+
+  const support: PublicSupportSettings = {
+    supportEmail: (supportData?.support?.supportEmail ?? localFallbackSupport.supportEmail).trim(),
+    supportPhone: (supportData?.support?.supportPhone ?? localFallbackSupport.supportPhone).trim(),
+    supportWhatsApp: (supportData?.support?.supportWhatsApp ?? localFallbackSupport.supportWhatsApp).trim(),
+  };
+
+  const hasSupport = Boolean(
+    support.supportEmail || support.supportPhone || support.supportWhatsApp
+  );
 
   // Handle Sign In Submission
   const handleSignIn = async (e: React.FormEvent) => {
@@ -209,9 +250,54 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               </div>
 
               {/* Bottom Decorative Footer */}
-              <div className="pt-4 border-t border-amber-800/40 flex items-center justify-between text-xs text-amber-200/90 drop-shadow">
-                <span>Gathering Hall Management</span>
-                <span className="font-mono text-xs text-amber-400 font-bold">v2.0</span>
+              <div className="pt-4 border-t border-amber-800/40 flex items-end justify-between gap-4 text-xs text-amber-200/90 drop-shadow">
+                <span className="shrink-0 whitespace-nowrap font-medium">
+                  Gathering Hall Management
+                </span>
+
+                {hasSupport ? (
+                  <div className="flex flex-col items-end gap-1 text-right min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400">
+                      Support
+                    </span>
+                    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-amber-100/95">
+                      {support.supportEmail && (
+                        <a
+                          href={`mailto:${support.supportEmail}`}
+                          className="inline-flex items-center gap-1 hover:text-amber-300 transition-colors"
+                          title="Email"
+                        >
+                          <Mail className="h-3 w-3 text-amber-400 shrink-0" />
+                          <span>{support.supportEmail}</span>
+                        </a>
+                      )}
+                      {support.supportPhone && (
+                        <a
+                          href={`tel:${support.supportPhone.replace(/[^+\d]/g, "")}`}
+                          className="inline-flex items-center gap-1 hover:text-amber-300 transition-colors font-mono"
+                          title="Mobile Number"
+                        >
+                          <Phone className="h-3 w-3 text-amber-400 shrink-0" />
+                          <span>{support.supportPhone}</span>
+                        </a>
+                      )}
+                      {support.supportWhatsApp && (
+                        <a
+                          href={`https://wa.me/${support.supportWhatsApp.replace(/[^0-9]/g, "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 hover:text-emerald-300 transition-colors font-mono"
+                          title="WhatsApp Number"
+                        >
+                          <MessageCircle className="h-3 w-3 text-emerald-400 shrink-0" />
+                          <span>WhatsApp: {support.supportWhatsApp}</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <span className="font-mono text-xs text-amber-400 font-bold">v2.0</span>
+                )}
               </div>
             </div>
           </div>
@@ -417,6 +503,38 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               </button>
             </p>
           </div>
+
+          {/* Mobile Support Footer */}
+          {hasSupport && (
+            <div className="md:hidden mt-5 pt-3 border-t border-[#e5ded4] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6c726d]">
+              <span className="font-semibold text-[#1f2421]">Gathering Hall Management</span>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                {support.supportEmail && (
+                  <a href={`mailto:${support.supportEmail}`} className="inline-flex items-center gap-1 text-[#1e382b] hover:underline">
+                    <Mail className="h-3 w-3 shrink-0" />
+                    <span>{support.supportEmail}</span>
+                  </a>
+                )}
+                {support.supportPhone && (
+                  <a href={`tel:${support.supportPhone.replace(/[^+\d]/g, "")}`} className="inline-flex items-center gap-1 font-mono text-[#1e382b] hover:underline">
+                    <Phone className="h-3 w-3 shrink-0" />
+                    <span>{support.supportPhone}</span>
+                  </a>
+                )}
+                {support.supportWhatsApp && (
+                  <a
+                    href={`https://wa.me/${support.supportWhatsApp.replace(/[^0-9]/g, "")}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[#1e382b] hover:underline"
+                  >
+                    <MessageCircle className="h-3 w-3 shrink-0" />
+                    <span>WhatsApp: {support.supportWhatsApp}</span>
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -633,12 +751,40 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
         </p>
 
         <div className="rounded-xl bg-[#faf7f2] p-4 border border-[#e5ded4] text-xs sm:text-sm space-y-2">
-          <p className="text-[#1f2421]">
-            <strong>Super Admin Contact:</strong> <span className="font-mono text-[#1e382b] font-semibold">admin@example.com</span>
-          </p>
-          <p className="text-[#1f2421]">
-            <strong>Emergency Helpline:</strong> <span className="font-mono text-[#1e382b] font-semibold">0300-0000000</span>
-          </p>
+          {support.supportEmail && (
+            <p className="text-[#1f2421]">
+              <strong>Email:</strong>{" "}
+              <a href={`mailto:${support.supportEmail}`} className="font-mono text-[#1e382b] font-semibold hover:underline">
+                {support.supportEmail}
+              </a>
+            </p>
+          )}
+          {support.supportPhone && (
+            <p className="text-[#1f2421]">
+              <strong>Mobile Number:</strong>{" "}
+              <a href={`tel:${support.supportPhone.replace(/[^+\d]/g, "")}`} className="font-mono text-[#1e382b] font-semibold hover:underline">
+                {support.supportPhone}
+              </a>
+            </p>
+          )}
+          {support.supportWhatsApp && (
+            <p className="text-[#1f2421]">
+              <strong>WhatsApp Number:</strong>{" "}
+              <a
+                href={`https://wa.me/${support.supportWhatsApp.replace(/[^0-9]/g, "")}`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-[#1e382b] font-semibold hover:underline"
+              >
+                {support.supportWhatsApp}
+              </a>
+            </p>
+          )}
+          {!hasSupport && (
+            <p className="text-[#6c726d]">
+              Contact your system administrator to configure support details in Super Admin Settings.
+            </p>
+          )}
         </div>
 
         <div className="mt-6 flex justify-end">

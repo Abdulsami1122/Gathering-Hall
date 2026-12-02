@@ -184,6 +184,22 @@ model CommissionSetting {
   @@map("commission_settings")
 }
 
+model SystemSetting {
+  id                  String   @id @default(uuid())
+  platformName        String   @default("Chamkani Gathering Hall Management")
+  supportPhone        String   @default("+92 300 1234567")
+  supportWhatsApp     String   @default("+92 300 1234567")
+  supportEmail        String   @default("support@chamkani-halls.com")
+  maintenanceMode     Boolean  @default(false)
+  instantHallApproval Boolean  @default(true)
+  minPasswordLength   Int      @default(6)
+  sessionTimeoutDays  Int      @default(30)
+  updatedBy           String?
+  updatedAt           DateTime @updatedAt
+
+  @@map("system_settings")
+}
+
 model BookingHistory {
   id          String   @id @default(uuid())
   bookingId   String
