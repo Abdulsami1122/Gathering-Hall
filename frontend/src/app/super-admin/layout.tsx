@@ -234,10 +234,10 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
       {/* MAIN CONTENT AREA WITH TOP NAV BAR                             */}
       {/* ============================================================== */}
       <div className="flex flex-1 flex-col overflow-hidden h-full min-h-0 bg-[#f5f0e8]">
-        {/* Professional Top Navigation Bar */}
-        <header className="h-14 lg:h-16 border-b border-[#e5ded4] bg-[#faf7f2] px-4 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
-          <div className="flex items-center gap-3">
-            {/* Hamburger Toggle Button: Collapses Desktop Sidebar, Opens Mobile Drawer */}
+        {/* Professional Top Navigation Bar (Matches Owner Portal height & palette) */}
+        <header className="h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* Hamburger Toggle Button */}
             <button
               onClick={() => {
                 if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -246,7 +246,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
                   setSidebarCollapsed((prev) => !prev);
                 }
               }}
-              className="rounded-xl p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
+              className="rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
               aria-label="Toggle navigation"
               title={sidebarCollapsed ? "Expand sidebar" : "Collapse to icons"}
             >
@@ -255,26 +255,17 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
           </div>
 
           {/* Right Header Controls */}
-          <div className="flex items-center gap-3">
-            {/* Platform Quick Status Pill */}
-            <div className="hidden sm:flex items-center gap-1.5 bg-[#ebe3d7]/60 p-1.5 px-3 rounded-full border border-[#d6cec3] text-xs font-semibold text-[#1f2421]">
-              <span className="flex items-center gap-1 text-[#1e382b] font-bold">
-                <span className="h-2 w-2 rounded-full bg-[#1e382b]" />
-                <span>All Systems Live</span>
-              </span>
-            </div>
-
-            {/* Functional Real-Time Notification Bell Dropdown */}
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <NotificationBell role="SUPER_ADMIN" />
 
             {/* User Profile Avatar */}
-            <div className="flex items-center gap-2.5 pl-2 border-l border-[#e5ded4]">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#1e382b] to-[#2d4a3b] text-white font-extrabold text-xs ring-2 ring-[#1e382b]/20">
+            <div className="flex items-center gap-2 pl-2 border-l border-[#e5ded4] shrink-0">
+              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#1e382b] to-[#2d4a3b] text-white font-extrabold text-xs ring-2 ring-[#1e382b]/20 shrink-0">
                 {user.name ? user.name.charAt(0).toUpperCase() : "A"}
               </div>
               <div className="hidden md:block">
                 <p className="text-xs font-bold text-[#1f2421] leading-tight">{user.name}</p>
-                <p className="text-[10px] text-[#1e382b] font-semibold leading-tight">Super Administrator</p>
+                <p className="text-[10px] text-[#6c726d] font-medium leading-tight">Super Admin</p>
               </div>
             </div>
           </div>
@@ -357,7 +348,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
         </div>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 bg-[#f5f0e8]">
+        <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 lg:px-6 lg:py-3 pb-24 lg:pb-4 bg-[#f5f0e8]">
           {children}
         </main>
 
