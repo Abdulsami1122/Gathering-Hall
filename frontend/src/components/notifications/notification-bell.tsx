@@ -47,12 +47,14 @@ export function NotificationBell({ role }: NotificationBellProps) {
   const [view, setView] = useState<"active" | "trash">("active");
   const [readIds, setReadIds] = useState<string[]>([]);
   const [trashedIds, setTrashedIds] = useState<string[]>([]);
+  const [clearedIds, setClearedIds] = useState<string[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const readStorageKey = `gathering_hall_read_notifications_${role}`;
   const trashStorageKey = `gathering_hall_trashed_notifications_${role}`;
+  const clearedStorageKey = `gathering_hall_cleared_notifications_${role}`;
 
-  // Load read & trashed notification IDs from localStorage on mount
+  // Load read, trashed & permanently cleared notification IDs from localStorage on mount
   useEffect(() => {
     try {
       const storedRead = localStorage.getItem(readStorageKey);
@@ -60,10 +62,13 @@ export function NotificationBell({ role }: NotificationBellProps) {
 
       const storedTrash = localStorage.getItem(trashStorageKey);
       if (storedTrash) setTrashedIds(JSON.parse(storedTrash));
+
+      const storedCleared = localStorage.getItem(clearedStorageKey);
+      if (storedCleared) setClearedIds(JSON.parse(storedCleared));
     } catch {
       // Ignore storage errors
     }
-  }, [readStorageKey, trashStorageKey]);
+  }, [readStorageKey, trashStorageKey, clearedStorageKey]);
 
   // Click outside and escape key handling
   useEffect(() => {
@@ -195,9 +200,10 @@ export function NotificationBell({ role }: NotificationBellProps) {
     });
   }
 
-  // Split into active and trashed lists
-  const activeNotifications = allNotifications.filter((n) => !trashedIds.includes(n.id));
-  const trashedNotifications = allNotifications.filter((n) => trashedIds.includes(n.id));
+  // Split into active and trashed lists (excluding permanently cleared IDs)
+  const visibleNotifications = allNotifications.filter((n) => !clearedIds.includes(n.id));
+  const activeNotifications = visibleNotifications.filter((n) => !trashedIds.includes(n.id));
+  const trashedNotifications = visibleNotifications.filter((n) => trashedIds.includes(n.id));
 
   // Count unread strictly among active notifications
   const unreadCount = activeNotifications.filter((n) => !readIds.includes(n.id)).length;
@@ -249,6 +255,31 @@ export function NotificationBell({ role }: NotificationBellProps) {
     setTrashedIds([]);
     try {
       localStorage.setItem(trashStorageKey, JSON.stringify([]));
+    } catch {}
+  };
+
+  // Permanently clear single item from Recycle Bin
+  const clearOneFromTrash = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const updatedTrash = trashedIds.filter((tId) => tId !== id);
+    const updatedCleared = Array.from(new Set([...clearedIds, id]));
+    setTrashedIds(updatedTrash);
+    setClearedIds(updatedCleared);
+    try {
+      localStorage.setItem(trashStorageKey, JSON.stringify(updatedTrash));
+      localStorage.setItem(clearedStorageKey, JSON.stringify(updatedCleared));
+    } catch {}
+  };
+
+  // Permanently clear all items in Recycle Bin
+  const clearAllFromTrash = () => {
+    const idsToClear = Array.from(new Set([...trashedIds, ...trashedNotifications.map((n) => n.id)]));
+    const updatedCleared = Array.from(new Set([...clearedIds, ...idsToClear]));
+    setTrashedIds([]);
+    setClearedIds(updatedCleared);
+    try {
+      localStorage.setItem(trashStorageKey, JSON.stringify([]));
+      localStorage.setItem(clearedStorageKey, JSON.stringify(updatedCleared));
     } catch {}
   };
 
@@ -332,14 +363,24 @@ export function NotificationBell({ role }: NotificationBellProps) {
                 </>
               ) : (
                 trashedNotifications.length > 0 && (
-                  <button
-                    onClick={restoreAllFromTrash}
-                    className="text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1"
-                    title="Restore all deleted notifications"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>Restore All</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={restoreAllFromTrash}
+                      className="text-[11px] font-bold text-emerald-800 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-1 rounded-lg transition cursor-pointer flex items-center gap-1"
+                      title="Restore all deleted notifications"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Restore All</span>
+                    </button>
+                    <button
+                      onClick={clearAllFromTrash}
+                      className="text-[11px] font-bold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 py-1 rounded-lg transition cursor-pointer flex items-center gap-1"
+                      title="Clear all items from Recycle Bin"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>Clear</span>
+                    </button>
+                  </div>
                 )
               )}
             </div>
@@ -454,14 +495,23 @@ export function NotificationBell({ role }: NotificationBellProps) {
                         </span>
                       </div>
 
-                      {/* Restore Button */}
-                      <button
-                        onClick={(e) => restoreFromTrash(item.id, e)}
-                        title="Restore to active notifications"
-                        className="h-7 w-7 rounded-lg text-emerald-600 hover:bg-emerald-100/70 border border-emerald-200/60 flex items-center justify-center transition cursor-pointer shrink-0 mt-1"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                      </button>
+                      {/* Restore & Permanent Clear Buttons */}
+                      <div className="flex items-center gap-1 shrink-0 mt-1">
+                        <button
+                          onClick={(e) => restoreFromTrash(item.id, e)}
+                          title="Restore to active notifications"
+                          className="h-7 w-7 rounded-lg text-emerald-600 hover:bg-emerald-100/70 border border-emerald-200/60 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          onClick={(e) => clearOneFromTrash(item.id, e)}
+                          title="Clear from Recycle Bin"
+                          className="h-7 w-7 rounded-lg text-rose-600 hover:bg-rose-100/70 border border-rose-200/60 flex items-center justify-center transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })
