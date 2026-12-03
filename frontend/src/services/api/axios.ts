@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { AxiosRequestConfig } from "axios";
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
@@ -11,23 +11,95 @@ const instance = axios.create({
   },
 });
 
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(
+        `${API_BASE_URL}/auth/refresh`,
+        {},
+        { withCredentials: true }
+      )
+      .then((res) => {
+        const token = res.data?.data?.token ?? res.data?.token ?? null;
+        if (token && typeof window !== "undefined") {
+          try {
+            localStorage.setItem("auth_token", token);
+            document.cookie = `auth_token=${token}; path=/; max-age=${60 * 60 * 24 * 7}; SameSite=Lax`;
+          } catch {}
+        }
+        return token;
+      })
+      .catch(() => null)
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+}
+
+instance.interceptors.request.use((config) => {
+  if (typeof window !== "undefined") {
+    try {
+      const token = localStorage.getItem("auth_token");
+      if (token && !config.headers?.Authorization) {
+        config.headers = config.headers || {};
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+    } catch {}
+  }
+  return config;
+});
+
+function formatApiError(error: any): Error {
+  const data = error.response?.data;
+  let message = data?.message || data?.error || error.message || "An unexpected error occurred";
+
+  // Extract detailed Zod validation messages if present
+  if (Array.isArray(data?.errors) && data.errors.length > 0) {
+    const fieldMessages = data.errors
+      .map((e: any) => (typeof e === "string" ? e : e.message))
+      .filter(Boolean);
+    if (fieldMessages.length > 0) {
+      message = fieldMessages.join(". ");
+    }
+  }
+
+  return new Error(message);
+}
+
 instance.interceptors.response.use(
   (response) => response.data?.data ?? response.data,
-  (error) => {
-    const data = error.response?.data;
-    let message = data?.message || data?.error || error.message || "An unexpected error occurred";
+  async (error) => {
+    const originalRequest = error.config as (AxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const status = error.response?.status;
+    const reqUrl = String(originalRequest?.url || "");
 
-    // Extract detailed Zod validation messages if present
-    if (Array.isArray(data?.errors) && data.errors.length > 0) {
-      const fieldMessages = data.errors
-        .map((e: any) => (typeof e === "string" ? e : e.message))
-        .filter(Boolean);
-      if (fieldMessages.length > 0) {
-        message = fieldMessages.join(". ");
+    const isAuthEndpoint =
+      reqUrl.includes("/auth/login") ||
+      reqUrl.includes("/auth/register") ||
+      reqUrl.includes("/auth/refresh") ||
+      reqUrl.includes("/auth/logout");
+
+    if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
+      originalRequest._retry = true;
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return instance(originalRequest);
+      }
+
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.removeItem("auth_token");
+          document.cookie = "auth_token=; path=/; max-age=0";
+        } catch {}
       }
     }
 
-    return Promise.reject(new Error(message));
+    return Promise.reject(formatApiError(error));
   }
 );
 

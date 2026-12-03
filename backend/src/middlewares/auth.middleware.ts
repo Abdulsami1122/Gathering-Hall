@@ -8,20 +8,37 @@ import { StaffPermission, hasPermission } from "../utils/permissions.js";
 import { getUserStaffMeta, resolveEffectiveRoleAndPerms } from "../utils/staffSchema.js";
 
 export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
-  // Check HttpOnly cookie first, then fallback to Authorization header
-  const token =
-    req.cookies?.auth_token ||
-    (req.headers.authorization?.startsWith("Bearer ")
-      ? req.headers.authorization.substring(7)
-      : null);
+  const cookieToken: string | null = req.cookies?.auth_token || null;
+  const bearerToken: string | null = req.headers.authorization?.startsWith("Bearer ")
+    ? req.headers.authorization.substring(7)
+    : null;
 
-  if (!token) {
+  if (!cookieToken && !bearerToken) {
     apiError(res, "Authentication required. Please log in.", 401);
     return;
   }
 
   try {
-    const payload = verifyAccessToken(token);
+    let payload;
+    if (cookieToken) {
+      try {
+        payload = verifyAccessToken(cookieToken);
+      } catch (cookieErr) {
+        if (bearerToken && bearerToken !== cookieToken) {
+          payload = verifyAccessToken(bearerToken);
+        } else {
+          throw cookieErr;
+        }
+      }
+    } else if (bearerToken) {
+      payload = verifyAccessToken(bearerToken);
+    }
+
+    if (!payload) {
+      apiError(res, "Invalid or expired session. Please log in again.", 401);
+      return;
+    }
+
     const meta = await getUserStaffMeta(payload.userId);
     if (!meta) {
       apiError(res, "Account no longer exists. Please log in again.", 401);

@@ -40,7 +40,7 @@ export default function OwnerOverviewPage() {
     dateFilter.startDate && (!dateFilter.endDate || dateFilter.startDate === dateFilter.endDate)
   );
 
-  const { data, isLoading, error } = useQuery<OwnerOverview>({
+  const { data, isLoading, error, refetch } = useQuery<OwnerOverview>({
     queryKey: ["owner-overview", dateFilter.startDate || null, dateFilter.endDate || null],
     queryFn: async () => {
       const res = await reportApi.getOverview(
@@ -66,12 +66,35 @@ export default function OwnerOverviewPage() {
   }
 
   if (error || !data) {
+    const errMsg = error instanceof Error ? error.message : "Failed to load dashboard metrics.";
+    const isSessionError =
+      errMsg.toLowerCase().includes("session") ||
+      errMsg.toLowerCase().includes("authentication") ||
+      errMsg.toLowerCase().includes("log in");
+
     return (
-      <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 text-rose-700 animate-overview-in">
+      <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 text-rose-800 animate-overview-in space-y-3">
         <h3 className="font-bold flex items-center gap-2">
           <AlertCircle className="h-5 w-5 text-rose-600" /> Failed to load dashboard metrics
         </h3>
-        <p className="text-sm mt-1">Please ensure your backend server and PostgreSQL connection are running.</p>
+        <p className="text-sm">{errMsg}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3.5 py-1.5 text-xs font-semibold text-white transition cursor-pointer"
+          >
+            Retry
+          </button>
+          {isSessionError && (
+            <Link
+              href="/login"
+              className="rounded-lg border border-rose-300 bg-white hover:bg-rose-100 px-3.5 py-1.5 text-xs font-semibold text-rose-800 transition"
+            >
+              Sign In Again
+            </Link>
+          )}
+        </div>
       </div>
     );
   }
