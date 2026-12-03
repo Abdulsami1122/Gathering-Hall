@@ -384,17 +384,17 @@ export default function OwnerSettingsPage() {
         STAFF_PERMISSIONS.MANAGE_BOOKINGS,
       ]}
     >
-      <div className="space-y-6 max-w-5xl select-none font-sans">
+      <div className="space-y-6 max-w-6xl font-sans">
       {/* ============================================================== */}
       {/* 1. TOP HEADER (Editorial luxury styling)                       */}
       {/* ============================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal tracking-tight">
-            Settings & Account Management
+            Settings
           </h1>
-          <p className="text-xs text-[#7a6f60] font-normal mt-0.5">
-            Manage your hall brand, Day/Night booking schedules, notification preferences, and account security
+          <p className="text-sm text-[#7a6f60] font-normal mt-1">
+            Manage your hall profile, booking sessions, team access and account preferences.
           </p>
         </div>
       </div>
@@ -407,92 +407,85 @@ export default function OwnerSettingsPage() {
       )}
 
       {/* ============================================================== */}
-      {/* 2. TABS ROW                                                    */}
+      {/* 2. SETTINGS NAVIGATION + CONTENT                               */}
       {/* ============================================================== */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none]">
-        {canManageHallSettings && (
-          <>
-            <button
-              onClick={() => setActiveTab("profile")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-                activeTab === "profile"
-                  ? "bg-[#1e382b] text-white shadow-xs"
-                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-              }`}
-            >
-              <Building2 className="h-4 w-4" />
-              <span>Hall Profile & Brand</span>
-            </button>
-            <button
-              onClick={() => setActiveTab("sessions")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-                activeTab === "sessions"
-                  ? "bg-[#1e382b] text-white shadow-xs"
-                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-              }`}
-            >
-              <Clock className="h-4 w-4" />
-              <span>Day & Night Sessions</span>
-            </button>
-            <button
-              onClick={() => setActiveTab("notifications")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-                activeTab === "notifications"
-                  ? "bg-[#1e382b] text-white shadow-xs"
-                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-              }`}
-            >
-              <Bell className="h-4 w-4" />
-              <span>Notifications</span>
-            </button>
-            <button
-              onClick={() => setActiveTab("security")}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-                activeTab === "security"
-                  ? "bg-[#1e382b] text-white shadow-xs"
-                  : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-              }`}
-            >
-              <Shield className="h-4 w-4" />
-              <span>Security</span>
-            </button>
-          </>
-        )}
+      <div className="grid grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)] gap-6 items-start">
+        <nav
+          aria-label="Settings sections"
+          className="lg:sticky lg:top-6 rounded-2xl border border-[#e5ded4] bg-white p-2 shadow-2xs"
+        >
+          <div className="flex lg:flex-col gap-4 overflow-x-auto lg:overflow-visible [scrollbar-width:none]">
+            {[
+              {
+                heading: "Hall",
+                show: canManageHallSettings,
+                items: [
+                  { id: "profile" as SettingsTab, label: "Profile & Brand", icon: Building2 },
+                  { id: "sessions" as SettingsTab, label: "Day & Night Sessions", icon: Clock },
+                  { id: "notifications" as SettingsTab, label: "Notifications", icon: Bell },
+                  { id: "security" as SettingsTab, label: "Security", icon: Shield },
+                ],
+              },
+              {
+                heading: "Team",
+                show: canManageStaff,
+                items: [{ id: "staff" as SettingsTab, label: "Staff & Permissions", icon: Users }],
+              },
+              {
+                heading: "Data",
+                show: canManageBookings,
+                items: [{ id: "recycle-bin" as SettingsTab, label: "Recycle Bin", icon: Trash2 }],
+              },
+            ]
+              .filter((g) => g.show)
+              .map((group) => (
+                <div key={group.heading} className="flex lg:flex-col gap-0.5 shrink-0">
+                  <p className="hidden lg:block px-3 pt-2 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#a89f92]">
+                    {group.heading}
+                  </p>
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    const badge =
+                      item.id === "recycle-bin" && recycleBinData && recycleBinData.length > 0
+                        ? recycleBinData.length
+                        : null;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id)}
+                        aria-current={active ? "page" : undefined}
+                        className={`group relative flex items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition cursor-pointer ${
+                          active
+                            ? "bg-[#eef4f0] text-[#1e382b] font-semibold"
+                            : "text-[#5c5449] font-medium hover:bg-[#f6f2ec] hover:text-[#1f2421]"
+                        }`}
+                      >
+                        {active && (
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 hidden lg:block h-5 w-[3px] rounded-r-full bg-[#1e382b]" />
+                        )}
+                        <Icon
+                          className={`h-4 w-4 shrink-0 ${
+                            active ? "text-[#1e382b]" : "text-[#a89f92] group-hover:text-[#5c5449]"
+                          }`}
+                        />
+                        <span className="flex-1 text-left">{item.label}</span>
+                        {badge !== null && (
+                          <span className="ml-auto rounded-full bg-rose-100 px-1.5 py-px text-[10px] font-bold text-rose-700">
+                            {badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+          </div>
+        </nav>
 
-        {canManageStaff && (
-          <button
-            onClick={() => setActiveTab("staff")}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-              activeTab === "staff"
-                ? "bg-[#1e382b] text-white shadow-xs"
-                : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-            }`}
-          >
-            <Users className="h-4 w-4" />
-            <span>Staff Management</span>
-          </button>
-        )}
-
-        {canManageBookings && (
-          <button
-            onClick={() => setActiveTab("recycle-bin")}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-xs font-semibold transition cursor-pointer ${
-              activeTab === "recycle-bin"
-                ? "bg-[#1e382b] text-white shadow-xs"
-                : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/30"
-            }`}
-          >
-            <Trash2 className="h-4 w-4" />
-            <span>Recycle Bin</span>
-            {recycleBinData && recycleBinData.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white leading-none">
-                {recycleBinData.length}
-              </span>
-            )}
-          </button>
-        )}
-      </div>
-
+        <div className="min-w-0 space-y-6">
+      {/* ============================================================== */}
       {/* ============================================================== */}
       {/* 3. TAB CONTENT: BRAND & PROFILE                                */}
       {/* ============================================================== */}
@@ -1195,6 +1188,8 @@ export default function OwnerSettingsPage() {
           </div>
         </div>
       )}
+        </div>
+      </div>
       </div>
     </PermissionGuard>
   );

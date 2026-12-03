@@ -59,7 +59,13 @@ function formatApiError(error: any): Error {
   // Extract detailed Zod validation messages if present
   if (Array.isArray(data?.errors) && data.errors.length > 0) {
     const fieldMessages = data.errors
-      .map((e: any) => (typeof e === "string" ? e : e.message))
+      .map((e: any) => {
+        if (typeof e === "string") return e;
+        if (e?.field && /^(required|invalid)/i.test(String(e.message || ""))) {
+          return `${e.field}: ${e.message}`;
+        }
+        return e?.message;
+      })
       .filter(Boolean);
     if (fieldMessages.length > 0) {
       message = fieldMessages.join(". ");
