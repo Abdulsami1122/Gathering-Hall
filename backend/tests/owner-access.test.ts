@@ -65,6 +65,7 @@ async function main() {
   let ownerId: string | undefined;
   let policyUserId: string | undefined;
   let binOwnerId: string | undefined;
+  const paymentIds: string[] = [];
   try {
     console.log("\n[1] Owner registration is instant (no pending)");
     const reg = await call("POST", "/auth/register", {
@@ -270,12 +271,51 @@ async function main() {
     check("owner row is gone", (await prisma.user.findUnique({ where: { id: binOwnerId! } })) === null);
     check("their hall, customer and booking are gone", (await prisma.hall.count({ where: { id: hall.id } })) === 0 && (await prisma.booking.count({ where: { bookingNumber: `BIN-${stamp}` } })) === 0);
     binOwnerId = undefined;
+
+    console.log("\n[10] Owner payments ledger (Super Admin)");
+    const base = (await call("GET", "/owner-payments/summary", undefined, adminToken)).json?.data?.summary;
+    const noAuth = await call("POST", "/owner-payments", { ownerId, amount: 100 }, login3.json?.data?.token);
+    check("an owner cannot record payments -> 403", noAuth.status === 403, noAuth);
+    const noAmt = await call("POST", "/owner-payments", { ownerId }, adminToken);
+    check("missing amount -> 400", noAmt.status === 400, noAmt);
+    const zero = await call("POST", "/owner-payments", { ownerId, amount: 0 }, adminToken);
+    check("zero amount -> 400", zero.status === 400, zero);
+    const noOwner = await call("POST", "/owner-payments", { amount: 50 }, adminToken);
+    check("missing owner -> 400", noOwner.status === 400, noOwner);
+    const badOwner = await call("POST", "/owner-payments", { ownerId: "00000000-0000-0000-0000-000000000000", amount: 50 }, adminToken);
+    check("unknown owner -> 404", badOwner.status === 404, badOwner);
+    const badDate = await call("POST", "/owner-payments", { ownerId, amount: 50, paidOn: "12/05/2026" }, adminToken);
+    check("bad date format -> 400", badDate.status === 400, badDate);
+
+    const p1 = await call("POST", "/owner-payments", { ownerId, amount: 15000, note: "December fee" }, adminToken);
+    check("record payment -> 201", p1.status === 201 && p1.json?.data?.payment?.amount === 15000, p1);
+    check("payment stores owner name + today's date", p1.json?.data?.payment?.ownerName === "Test Owner" && /^\d{4}-\d{2}-\d{2}$/.test(p1.json?.data?.payment?.paidOn), p1.json?.data?.payment);
+    const p2 = await call("POST", "/owner-payments", { ownerId, amount: 2500.5, paidOn: "2026-01-15" }, adminToken);
+    check("payment with a past date -> 201", p2.status === 201 && p2.json?.data?.payment?.paidOn === "2026-01-15", p2);
+    paymentIds.push(p1.json?.data?.payment?.id, p2.json?.data?.payment?.id);
+
+    const sum = (await call("GET", "/owner-payments/summary", undefined, adminToken)).json?.data?.summary;
+    check("total received increased by both payments", Math.abs(sum.totalReceived - (base.totalReceived + 17500.5)) < 0.01, { base, sum });
+    check("payments count +2", sum.paymentsCount === base.paymentsCount + 2, sum);
+    const mine = sum.perOwner.find((o: any) => o.ownerId === ownerId);
+    check("per-owner total + count correct", mine && Math.abs(mine.total - 17500.5) < 0.01 && mine.count === 2, mine);
+    const hist = await call("GET", `/owner-payments?ownerId=${ownerId}`, undefined, adminToken);
+    const hp = hist.json?.data?.payments || [];
+    check("history lists both, newest date first", hp.length === 2 && hp[0].id === p1.json?.data?.payment?.id, hp);
+
+    const delPay = await call("DELETE", `/owner-payments/${p2.json?.data?.payment?.id}`, undefined, adminToken);
+    check("delete a payment -> 200", delPay.status === 200, delPay);
+    const delAgain = await call("DELETE", `/owner-payments/${p2.json?.data?.payment?.id}`, undefined, adminToken);
+    check("deleting twice -> 404", delAgain.status === 404, delAgain);
+    const sumAfterDel = (await call("GET", "/owner-payments/summary", undefined, adminToken)).json?.data?.summary;
+    check("total drops after delete", Math.abs(sumAfterDel.totalReceived - (base.totalReceived + 15000)) < 0.01, sumAfterDel);
   } finally {
     console.log("\n[cleanup] removing throwaway users");
     const ids = [admin.id, ownerId, policyUserId, binOwnerId].filter(Boolean) as string[];
     await prisma.auditLog.deleteMany({
       where: { OR: [{ userId: { in: ids } }, { details: { path: ["ownerId"], equals: ownerId ?? "" } }] },
     });
+    await prisma.$executeRaw`DELETE FROM "owner_payments" WHERE "ownerId" = ANY(${ids}::text[])`;
     await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.$disconnect();

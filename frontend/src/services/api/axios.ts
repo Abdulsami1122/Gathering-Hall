@@ -72,6 +72,11 @@ function formatApiError(error: any): Error {
     }
   }
 
+  if (message === "Endpoint not found") {
+    message =
+      "The server is out of date and is missing this feature. Restart the backend (run npm run dev in the backend folder), then try again.";
+  }
+
   return new Error(message);
 }
 

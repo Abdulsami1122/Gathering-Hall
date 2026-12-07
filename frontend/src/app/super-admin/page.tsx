@@ -6,6 +6,7 @@ import Link from "next/link";
 import { format } from "date-fns";
 import { reportApi, SuperAdminOverview } from "@/services/api/report.api";
 import { ownerApi, Owner } from "@/services/api/owner.api";
+import { ownerPaymentApi, OwnerPayment, OwnerPaymentSummary, formatPKR, formatPaidOn } from "@/services/api/owner-payment.api";
 import { useAuth } from "@/context/auth-context";
 import { Modal } from "@/components/ui/modal";
 import {
@@ -20,9 +21,7 @@ import {
   Users,
   UserCheck,
   UserX,
-  Building2,
-  CalendarCheck,
-  CalendarDays,
+  Wallet,
   UserPlus,
   ShieldCheck,
   AlertCircle,
@@ -48,6 +47,15 @@ export default function SuperAdminOverviewPage() {
       const res = await ownerApi.getAll({ limit: 6 });
       return res as { owners: Owner[]; pagination: { total: number } };
     },
+  });
+
+  const { data: paySummary } = useQuery<OwnerPaymentSummary>({
+    queryKey: ["owner-payments-summary"],
+    queryFn: async () => ((await ownerPaymentApi.summary()) as { summary: OwnerPaymentSummary }).summary,
+  });
+  const { data: recentPayments = [] } = useQuery<OwnerPayment[]>({
+    queryKey: ["owner-payments", "recent"],
+    queryFn: async () => ((await ownerPaymentApi.list({ limit: 6 })) as { payments: OwnerPayment[] }).payments,
   });
 
   const refreshOwners = () => {
@@ -116,9 +124,6 @@ export default function SuperAdminOverviewPage() {
     { label: "Total owners", value: totalOwners, icon: Users, tone: "text-[#1f2421]", chip: "bg-[#ebe3d7]" },
     { label: "Active owners", value: activeOwners, icon: UserCheck, tone: "text-emerald-700", chip: "bg-emerald-50" },
     { label: "Blocked owners", value: blockedOwners, icon: UserX, tone: "text-rose-700", chip: "bg-rose-50" },
-    { label: "Registered halls", value: overviewData?.totalHalls || 0, icon: Building2, tone: "text-sky-700", chip: "bg-sky-50" },
-    { label: "Total bookings", value: overviewData?.totalBookings || 0, icon: CalendarCheck, tone: "text-amber-700", chip: "bg-amber-50" },
-    { label: "Bookings this month", value: overviewData?.bookingsThisMonth || 0, icon: CalendarDays, tone: "text-[#1e382b]", chip: "bg-[#eaf5ef]" },
   ];
 
   return (
@@ -157,7 +162,7 @@ export default function SuperAdminOverviewPage() {
       </div>
 
       {/* KPI tiles */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {kpis.map((k) => (
           <div key={k.label} className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-3.5 sm:p-4 shadow-2xs min-w-0">
             <div className="flex items-center justify-between gap-2">
@@ -236,9 +241,9 @@ export default function SuperAdminOverviewPage() {
           </div>
         </div>
 
-        {/* Right column: recent owners */}
-        <div className="lg:col-span-7 min-w-0">
-          <div className="rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden h-full">
+        {/* Right column: recent owners + owner payments */}
+        <div className="lg:col-span-7 min-w-0 flex flex-col gap-4">
+          <div className="order-2 rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-4 border-b border-[#efe9e0]">
               <div>
                 <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Latest sign-ups</h2>
@@ -338,6 +343,43 @@ export default function SuperAdminOverviewPage() {
                     </li>
                   );
                 })}
+              </ul>
+            )}
+          </div>
+
+          {/* Owner payments (shown first) */}
+          <div className="order-1 rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-4 border-b border-[#efe9e0]">
+              <div>
+                <h2 className="font-serif text-lg text-[#1f2421] font-normal leading-tight">Owner payments</h2>
+                <p className="text-xs text-[#7a6f60] mt-0.5">
+                  Total received:{" "}
+                  <span className="font-semibold text-[#1e382b]">{formatPKR(paySummary?.totalReceived ?? 0)}</span>
+                </p>
+              </div>
+              <Link href="/super-admin/settings?tab=payments" className="text-xs font-bold text-[#1e382b] hover:underline shrink-0">
+                Record payment
+              </Link>
+            </div>
+
+            {recentPayments.length === 0 ? (
+              <div className="py-10 text-center">
+                <div className="mx-auto h-10 w-10 rounded-full bg-[#ebe3d7]/70 flex items-center justify-center text-[#7a6f60]">
+                  <Wallet className="h-5 w-5" />
+                </div>
+                <p className="mt-2 text-sm text-[#7a6f60]">No owner payments recorded yet.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#efe9e0]">
+                {recentPayments.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#1f2421] truncate">{p.ownerName}</p>
+                      <p className="text-xs text-[#7a6f60]">{formatPaidOn(p.paidOn)}</p>
+                    </div>
+                    <p className="text-sm font-semibold text-[#1e382b] shrink-0">{formatPKR(p.amount)}</p>
+                  </li>
+                ))}
               </ul>
             )}
           </div>

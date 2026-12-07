@@ -48,6 +48,11 @@ export default function SuperAdminOwnersPage() {
     phone: "",
   });
   const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const showNotice = (type: "success" | "error", text: string) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice(null), 6000);
+  };
 
   // Reset password state
   const [newPassword, setNewPassword] = useState("");
@@ -98,10 +103,17 @@ export default function SuperAdminOwnersPage() {
       ["admin-owners", "admin-recent-owners", "super-admin-overview", "owner-access-summary", "owner-access-list", "owner-recycle-bin"].forEach(
         (key) => queryClient.invalidateQueries({ queryKey: [key] })
       );
+      showNotice("success", `${deleteOwner?.name || "Owner"} was moved to the Recycle Bin (Settings → Recycle Bin).`);
       setDeleteOwner(null);
     },
     onError: (err: any) => {
-      setFormError(err?.message || "Failed to delete owner.");
+      const raw = err?.message || "Failed to delete owner.";
+      showNotice(
+        "error",
+        raw === "Endpoint not found"
+          ? "Delete is not available on the running backend yet. Restart the backend (npm run dev in the backend folder) and try again."
+          : raw
+      );
       setDeleteOwner(null);
     },
   });
@@ -234,6 +246,23 @@ export default function SuperAdminOwnersPage() {
           <span>Create Hall Owner</span>
         </button>
       </div>
+
+      {notice && (
+        <div
+          className={`flex items-start gap-2.5 rounded-xl px-4 py-3 text-sm font-medium border ${
+            notice.type === "success"
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+              : "bg-rose-50 text-rose-800 border-rose-200"
+          }`}
+        >
+          {notice.type === "success" ? (
+            <CheckCircle2 className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 mt-0.5 text-rose-600 shrink-0" />
+          )}
+          <span>{notice.text}</span>
+        </div>
+      )}
 
       {/* ============================================================== */}
       {/* 2. SEARCH & FILTER ROW (Directly on cream canvas)              */}

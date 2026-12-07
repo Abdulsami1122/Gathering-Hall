@@ -6,10 +6,13 @@ import { settingsApi } from "@/services/api/settings.api";
 import { authApi } from "@/services/api/auth.api";
 import { useAuth } from "@/context/auth-context";
 import { OwnerRecycleBin } from "@/components/super-admin/owner-recycle-bin";
+import { OwnerPaymentsPanel } from "@/components/super-admin/owner-payments-panel";
+import { useSearchParams } from "next/navigation";
 import {
   Globe,
   Lock,
   Trash2,
+  Wallet,
   Phone,
   Mail,
   MessageSquare,
@@ -23,7 +26,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-type Section = "support" | "security" | "recycle";
+type Section = "support" | "security" | "payments" | "recycle";
 
 const inputCls =
   "w-full rounded-lg border border-[#d6cec3] bg-white py-2.5 text-sm text-[#1f2421] placeholder:text-[#a89f92] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/10 focus:outline-none transition";
@@ -83,7 +86,11 @@ function Card({ title, description, children }: { title: string; description: st
 export default function SuperAdminSettingsPage() {
   const queryClient = useQueryClient();
   const { logout } = useAuth();
-  const [section, setSection] = useState<Section>("support");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const [section, setSection] = useState<Section>(
+    tabParam === "payments" || tabParam === "security" || tabParam === "recycle" ? tabParam : "support"
+  );
 
   // Platform + support + security policy form
   const [platformName, setPlatformName] = useState("");
@@ -172,6 +179,7 @@ export default function SuperAdminSettingsPage() {
   const sections: { id: Section; label: string; icon: React.ElementType }[] = [
     { id: "support", label: "Support", icon: Globe },
     { id: "security", label: "Security", icon: Lock },
+    { id: "payments", label: "Payments", icon: Wallet },
     { id: "recycle", label: "Recycle Bin", icon: Trash2 },
   ];
 
@@ -190,14 +198,14 @@ export default function SuperAdminSettingsPage() {
   );
 
   return (
-    <div className="space-y-5 max-w-4xl font-sans">
+    <div className="space-y-5 max-w-6xl font-sans">
       <div>
         <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal tracking-tight">System Settings</h1>
-        <p className="text-sm text-[#7a6f60] mt-1">Support contacts, security controls and deleted owners.</p>
+        <p className="text-sm text-[#7a6f60] mt-1">Support contacts, security, owner payments and deleted owners.</p>
       </div>
 
       {/* Section switcher */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1 sm:inline-grid sm:w-auto">
+      <div className="grid grid-cols-2 sm:grid-flow-col gap-1 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1 sm:inline-grid sm:w-auto">
         {sections.map((s) => (
           <button
             key={s.id}
@@ -213,7 +221,9 @@ export default function SuperAdminSettingsPage() {
         ))}
       </div>
 
-      {section === "recycle" ? (
+      {section === "payments" ? (
+        <OwnerPaymentsPanel />
+      ) : section === "recycle" ? (
         <OwnerRecycleBin />
       ) : isLoading ? (
         <div className="py-16 flex justify-center">
