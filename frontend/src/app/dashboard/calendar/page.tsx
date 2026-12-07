@@ -203,7 +203,6 @@ export default function AvailabilityCalendarPage() {
     status: "HOLD" | "CONFIRMED";
     totalAmount: number | "";
     advanceAmount: number | "";
-    holdHours: number;
     notes: string;
   }>({
     hallId: "",
@@ -217,17 +216,10 @@ export default function AvailabilityCalendarPage() {
     status: "CONFIRMED" as "HOLD" | "CONFIRMED",
     totalAmount: 150000,
     advanceAmount: 30000,
-    holdHours: sessionSettings.autoHoldHours || 48,
     notes: "",
   });
   const [bookingError, setBookingError] = useState<string | null>(null);
 
-  // Sync default autoHoldHours from Owner Settings
-  useEffect(() => {
-    if (sessionSettings.autoHoldHours) {
-      setBookingForm((prev) => ({ ...prev, holdHours: sessionSettings.autoHoldHours }));
-    }
-  }, [sessionSettings.autoHoldHours]);
 
   // Block Date Modal State
   const [blockModalOpen, setBlockModalOpen] = useState(false);
@@ -1972,15 +1964,10 @@ export default function AvailabilityCalendarPage() {
                   </div>
                 </div>
 
-                {viewBookingEvent.status === "HOLD" && (viewBookingEvent.holdExpiresAt || fullBookingData?.holdExpiresAt) && (
+                {viewBookingEvent.status === "HOLD" && (
                   <div className="mt-3 p-2 rounded-lg bg-[#fef8ed] border border-[#f4dfb6] text-xs text-[#8a5d12] flex items-center gap-2">
                     <Clock className="h-4 w-4 text-[#c28e36] shrink-0" />
-                    <span>
-                      Token hold expires on:{" "}
-                      <strong>
-                        {format(new Date(viewBookingEvent.holdExpiresAt || fullBookingData!.holdExpiresAt!), "dd MMM yyyy, hh:mm a")}
-                      </strong>
-                    </span>
+                    <span>On hold. This date stays reserved until you confirm or cancel it.</span>
                   </div>
                 )}
               </div>
@@ -2020,13 +2007,13 @@ export default function AvailabilityCalendarPage() {
                   <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
                     <span className="text-[10px] text-[#7a7368] font-medium block">Total Agreed</span>
                     <p className="font-serif text-xs sm:text-sm font-bold text-[#1f2421] mt-0.5">
-                      PKR {(fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0).toLocaleString()}
+                      PKR {Number(fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0).toLocaleString()}
                     </p>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
                     <span className="text-[10px] text-[#7a7368] font-medium block">Advance Paid</span>
                     <p className="font-serif text-xs sm:text-sm font-bold text-[#1e382b] mt-0.5">
-                      PKR {(fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0).toLocaleString()}
+                      PKR {Number(fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0).toLocaleString()}
                     </p>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">

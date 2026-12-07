@@ -1,5 +1,7 @@
 "use client";
 
+import { ScaledSheet } from "@/components/ui/scaled-sheet";
+
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customerApi, Customer, CustomerLedger } from "@/services/api/customer.api";
@@ -1075,22 +1077,23 @@ export default function OwnerCustomersPage() {
             className="w-full max-w-4xl bg-white rounded-2xl border border-[#e5ded4] flex flex-col overflow-hidden my-auto animate-fadeIn shadow-2xl"
           >
             {/* Modal Controls Bar (Hidden during actual print) */}
-            <div className="px-6 py-4 border-b border-[#e5ded4] bg-[#faf7f2] flex items-center justify-between no-print">
-              <div className="flex items-center gap-2">
-                <Printer className="h-4 w-4 text-[#1e382b]" />
-                <span className="text-sm font-bold text-[#1f2421]">
-                  Print Customer Ledger Statement
-                </span>
-                <span className="text-xs text-[#7a6f60]">| A4 Print Preview</span>
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-[#e5ded4] bg-[#faf7f2] flex items-center justify-between gap-3 no-print">
+              <div className="flex items-center gap-2 min-w-0">
+                <Printer className="h-4 w-4 shrink-0 text-[#1e382b]" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#1f2421] leading-tight truncate">Customer Ledger Statement</p>
+                  <p className="text-[11px] text-[#7a6f60] leading-tight">A4 print preview</p>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={handleTriggerPrint}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1e382b] hover:bg-[#162a20] text-white text-xs font-semibold transition cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-lg bg-[#1e382b] hover:bg-[#162a20] text-white text-xs font-semibold transition cursor-pointer shadow-xs whitespace-nowrap"
                 >
                   <Printer className="h-4 w-4" />
-                  <span>Print Document</span>
+                  <span className="sm:hidden">Print</span>
+                  <span className="hidden sm:inline">Print Document</span>
                 </button>
                 <button
                   onClick={() => setPrintModalCustomerId(null)}
@@ -1102,17 +1105,18 @@ export default function OwnerCustomersPage() {
             </div>
 
             {/* Printable Document Container */}
-            <div className="p-6 sm:p-10 bg-[#ebe3d7]/30 overflow-y-auto max-h-[80vh] flex justify-center">
+            <div className="p-2 sm:p-6 lg:p-10 bg-[#ebe3d7]/30 overflow-y-auto max-h-[80vh] flex justify-center">
               {ledgerLoading ? (
                 <div className="py-20 text-center">
                   <div className="h-8 w-8 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent mx-auto" />
                   <p className="text-xs font-bold text-[#7a6f60] mt-3">Preparing statement...</p>
                 </div>
               ) : (
-                /* The exact A4 sheet rendered on paper or PDF */
+                /* The exact A4 sheet rendered on paper or PDF (scaled to fit small screens on screen only) */
+                <ScaledSheet className="max-w-[210mm]">
                 <div
                   id="printable-customer-ledger"
-                  className="printable-area w-full max-w-[210mm] bg-white text-[#1f2421] p-8 sm:p-10 rounded-xl border border-[#e5ded4]"
+                  className="printable-area w-full bg-white text-[#1f2421] p-10 rounded-xl border border-[#e5ded4]"
                 >
                   {/* Document Header with Official Branding */}
                   <div className="border-b-2 border-[#1e382b] pb-6 mb-6">
@@ -1350,6 +1354,7 @@ export default function OwnerCustomersPage() {
                     </div>
                   </div>
                 </div>
+                </ScaledSheet>
               )}
             </div>
           </div>

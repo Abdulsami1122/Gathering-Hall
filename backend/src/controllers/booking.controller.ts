@@ -113,21 +113,6 @@ export class BookingController {
     }
   }
 
-  async extendHold(req: Request, res: Response, next: NextFunction): Promise<void> {
-    try {
-      if (!req.user) {
-        apiError(res, "Authentication required", 401);
-        return;
-      }
-      const id = req.params.id as string;
-      const additionalHours = req.body.additionalHours || 24;
-      const booking = await bookingService.extendHold(id, additionalHours, req.user);
-      apiSuccess(res, { booking }, `Hold extended by ${additionalHours} hours`);
-    } catch (err: unknown) {
-      next(err);
-    }
-  }
-
   async blockDate(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (!req.user) {

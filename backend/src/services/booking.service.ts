@@ -33,7 +33,6 @@ export class BookingService {
       status?: "HOLD" | "CONFIRMED";
       totalAmount: number;
       advanceAmount?: number;
-      holdHours?: number; // 24 or 48
       session?: "DAY" | "NIGHT";
       notes?: string | null;
     },
@@ -91,14 +90,9 @@ export class BookingService {
     // Determine target owner for customer ledger
     const ownerId = hall.ownerId;
 
-    // Calculate hold expiration if HOLD
-    let holdExpiresAt: Date | null = null;
+    // A HOLD never expires on its own: the date stays reserved until the owner
+    // confirms it or cancels it manually.
     const bookingStatus = data.status === "CONFIRMED" ? BookingStatus.CONFIRMED : BookingStatus.HOLD;
-    if (bookingStatus === BookingStatus.HOLD) {
-      const hours = data.holdHours === 48 ? 48 : 24;
-      holdExpiresAt = new Date();
-      holdExpiresAt.setHours(holdExpiresAt.getHours() + hours);
-    }
 
     // Fetch current global commission setting
     const commissionSetting = await prisma.commissionSetting.findFirst();
@@ -194,7 +188,7 @@ export class BookingService {
           totalAmount: total,
           advanceAmount: advance,
           remainingAmount: remaining,
-          holdExpiresAt,
+          holdExpiresAt: null,
           commissionRate,
           commissionAmount,
           notes: enrichedNotes || null,
@@ -1128,34 +1122,6 @@ export class BookingService {
 
     const updatedBooking = await this.getBookingById(id, user);
     return { booking: updatedBooking, refund: refundRecord };
-  }
-
-  async extendHold(id: string, additionalHours: number, user: AuthPayload) {
-    const booking = await this.getBookingById(id, user);
-
-    if (booking.status !== BookingStatus.HOLD) {
-      throw new Error("Only HOLD bookings can have their hold duration extended.");
-    }
-
-    const currentExpiry = booking.holdExpiresAt || new Date();
-    const newExpiry = new Date(currentExpiry);
-    newExpiry.setHours(newExpiry.getHours() + additionalHours);
-
-    const updated = await prisma.booking.update({
-      where: { id },
-      data: { holdExpiresAt: newExpiry },
-    });
-
-    await prisma.bookingHistory.create({
-      data: {
-        bookingId: id,
-        action: "HOLD_EXTENDED",
-        performedBy: user.userId,
-        notes: `Hold extended by ${additionalHours} hours until ${newExpiry.toISOString()}.`,
-      },
-    });
-
-    return updated;
   }
 
   async blockDate(

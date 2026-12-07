@@ -1,6 +1,6 @@
+import "../src/config/env.js"; // load .env.local before Prisma starts
 import { prisma } from "../src/config/prisma.js";
 import { bookingService } from "../src/services/booking.service.js";
-import { expireHeldBookings } from "../src/jobs/hold-expiration.job.js";
 import { Role, OwnerStatus, BookingStatus } from "@prisma/client";
 
 async function runBookingConcurrencyTests() {
@@ -135,7 +135,7 @@ async function runBookingConcurrencyTests() {
     console.log(`✓ Slot successfully re-booked as CONFIRMED (Booking #${rebooked.bookingNumber}).`);
 
     // Test 4: Expired Hold Releases Slot
-    console.log("\n[4] Testing Automatic Hold Expiration...");
+    console.log("\n[4] Testing that a HOLD never expires on its own...");
     const holdDate = "2027-12-26";
     const holdBooking = await bookingService.createBooking(
       {
@@ -150,23 +150,30 @@ async function runBookingConcurrencyTests() {
       testUser
     );
 
-    // Manually backdate holdExpiresAt to simulate passage of 24h
-    const pastDate = new Date(Date.now() - 3600000); // 1 hour ago
-    await prisma.booking.update({
-      where: { id: holdBooking.id },
-      data: { holdExpiresAt: pastDate },
-    });
-
-    const expiredCount = await expireHeldBookings();
-    console.log(`✓ Hold expiration job processed: ${expiredCount} expired.`);
-
-    const postExpiryCheck = await prisma.booking.findUnique({
-      where: { id: holdBooking.id },
-      select: { status: true },
-    });
-    if (postExpiryCheck?.status !== BookingStatus.EXPIRED) {
-      throw new Error(`Expected booking status to be EXPIRED, got ${postExpiryCheck?.status}`);
+    if (holdBooking.holdExpiresAt !== null) {
+      throw new Error("A HOLD booking must not have an expiry time.");
     }
+    const stillHeld = await prisma.booking.findUnique({ where: { id: holdBooking.id }, select: { status: true } });
+    if (stillHeld?.status !== BookingStatus.HOLD) {
+      throw new Error(`Expected booking to stay HOLD, got ${stillHeld?.status}`);
+    }
+    console.log("✓ HOLD has no expiry timer and stays HOLD.");
+
+    // The held date is still locked for other customers
+    let heldDateStillLocked = false;
+    try {
+      await bookingService.createBooking(
+        { hallId: testHall.id, customerName: "Intruder", customerPhone: "+92 321 0000099", eventDate: holdDate, totalAmount: 1000, advanceAmount: 0, status: "CONFIRMED" },
+        testUser
+      );
+    } catch {
+      heldDateStillLocked = true;
+    }
+    if (!heldDateStillLocked) throw new Error("A held date must stay locked until the owner cancels or confirms it.");
+    console.log("✓ Held date stays locked for other customers.");
+
+    // The owner cancels the hold manually, which releases the date
+    await bookingService.cancelBooking(holdBooking.id, testUser, { reason: "Customer changed mind", confirmed: true });
 
     // Now re-book the released date
     const rebookedAfterExpiry = await bookingService.createBooking(
@@ -181,7 +188,7 @@ async function runBookingConcurrencyTests() {
       },
       testUser
     );
-    console.log(`✓ Released date successfully re-booked after expiration (#${rebookedAfterExpiry.bookingNumber}).`);
+    console.log(`✓ Date released after manual cancel and re-booked (#${rebookedAfterExpiry.bookingNumber}).`);
 
     // Test 5: Blocked Date prevents normal booking
     console.log("\n[5] Testing Blocked Date Protection...");

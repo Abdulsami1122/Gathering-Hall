@@ -1,7 +1,6 @@
 import app from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
-import { startHoldExpirationScheduler } from "./jobs/hold-expiration.job.js";
 import { ensureStaffSchema } from "./utils/staffSchema.js";
 
 const PORT = env.PORT;
@@ -22,8 +21,16 @@ async function bootstrap() {
     console.warn("  Ensure PostgreSQL is running on port 5432.");
   }
 
-  // Start background job scheduler for automatic hold expiration
-  startHoldExpirationScheduler();
+  // Holds no longer expire. Clear any old countdowns left on existing HOLD bookings.
+  try {
+    const cleared = await prisma.booking.updateMany({
+      where: { status: "HOLD", holdExpiresAt: { not: null } },
+      data: { holdExpiresAt: null },
+    });
+    if (cleared.count > 0) console.log(`✓ Cleared hold countdown on ${cleared.count} existing HOLD booking(s)`);
+  } catch {
+    // database not reachable yet; nothing to clear
+  }
 
   const server = app.listen(PORT, () => {
     console.log(`✓ Server running: http://localhost:${PORT}`);

@@ -27,6 +27,12 @@ export function errorHandler(
     return;
   }
 
+  // Double-booking attempts are a conflict, not a server fault
+  if (typeof err.message === "string" && err.message.startsWith("Already Booked")) {
+    apiError(res, err.message, 409);
+    return;
+  }
+
   const statusCode = typeof err.statusCode === "number" ? err.statusCode : 500;
   const message =
     err.message || "An unexpected internal server error occurred.";

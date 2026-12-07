@@ -227,7 +227,6 @@ export default function OwnerSettingsPage() {
     }
     return {
       bookingAlerts: true,
-      holdExpiryWarnings: true,
       paymentReceipts: true,
     };
   });
@@ -839,18 +838,6 @@ export default function OwnerSettingsPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-[#1f2421]">Default Token Hold Duration</label>
-              <select
-                value={sessionSettings.autoHoldHours}
-                onChange={(e) => setSessionSettings({ ...sessionSettings, autoHoldHours: Number(e.target.value) })}
-                className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] font-medium focus:outline-none focus:border-[#1e382b] transition shadow-2xs cursor-pointer"
-              >
-                <option value={24}>24 Hours Auto-Hold</option>
-                <option value={48}>48 Hours Auto-Hold</option>
-                <option value={72}>72 Hours Auto-Hold</option>
-              </select>
-            </div>
-            <div>
               <label className="block text-xs font-bold text-[#1f2421]">Billing Currency</label>
               <input
                 type="text"
@@ -917,19 +904,6 @@ export default function OwnerSettingsPage() {
                 type="checkbox"
                 checked={notificationSettings.bookingAlerts}
                 onChange={(e) => setNotificationSettings({ ...notificationSettings, bookingAlerts: e.target.checked })}
-                className="h-4 w-4 text-[#1e382b] accent-[#1e382b] rounded cursor-pointer"
-              />
-            </label>
-
-            <label className="flex items-center justify-between p-3.5 rounded-xl border border-[#d6cec3] bg-white hover:bg-[#ebe3d7]/20 transition cursor-pointer">
-              <div>
-                <p className="font-bold text-xs text-[#1f2421]">Token Hold Expiry Warnings</p>
-                <p className="text-[#7a6f60] text-[11px]">Notify 4 hours before a token reservation expires</p>
-              </div>
-              <input
-                type="checkbox"
-                checked={notificationSettings.holdExpiryWarnings}
-                onChange={(e) => setNotificationSettings({ ...notificationSettings, holdExpiryWarnings: e.target.checked })}
                 className="h-4 w-4 text-[#1e382b] accent-[#1e382b] rounded cursor-pointer"
               />
             </label>

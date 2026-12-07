@@ -309,6 +309,27 @@ async function main() {
     check("deleting twice -> 404", delAgain.status === 404, delAgain);
     const sumAfterDel = (await call("GET", "/owner-payments/summary", undefined, adminToken)).json?.data?.summary;
     check("total drops after delete", Math.abs(sumAfterDel.totalReceived - (base.totalReceived + 15000)) < 0.01, sumAfterDel);
+
+    console.log("\n[11] HOLD bookings never auto-expire");
+    const hHall = await prisma.hall.create({
+      data: { ownerId: ownerId!, name: "Hold Hall", city: "X", area: "Y", address: "Z", capacity: 50, priceWeekday: 1, priceWeekend: 1 },
+    });
+    const ownerTok: string = (await call("POST", "/auth/login", { email: ownerEmail, password: ownerPass })).json?.data?.token;
+    const holdBody = { hallId: hHall.id, customerName: "Hold Customer", customerPhone: "03001112222", eventDate: "2031-03-03", totalAmount: 100000, advanceAmount: 10000, status: "HOLD", session: "DAY" };
+    const hold = await call("POST", "/bookings", holdBody, ownerTok);
+    const hb = hold.json?.data?.booking;
+    check("owner can create a HOLD -> 201", hold.status === 201 && hb?.status === "HOLD", hold);
+    check("HOLD has no expiry time", hb?.holdExpiresAt === null || hb?.holdExpiresAt === undefined, hb);
+    const dbRow = await prisma.booking.findUnique({ where: { id: hb.id }, select: { holdExpiresAt: true, status: true } });
+    check("database also has no expiry on the HOLD", dbRow?.holdExpiresAt === null && dbRow?.status === "HOLD", dbRow);
+    const dupHold = await call("POST", "/bookings", { ...holdBody, customerName: "Other" }, ownerTok);
+    check("held date stays locked for other bookings -> 409/400", dupHold.status === 409 || dupHold.status === 400, dupHold);
+    const ext = await call("PATCH", `/bookings/${hb.id}/hold`, { additionalHours: 24 }, ownerTok);
+    check("the old 'extend hold' endpoint no longer exists -> 404", ext.status === 404, ext);
+    const cancelHold = await call("PATCH", `/bookings/${hb.id}/cancel`, { reason: "Customer changed mind", confirmed: true }, ownerTok);
+    check("owner can still cancel a HOLD manually -> 200", cancelHold.status === 200, cancelHold);
+    const reHold = await call("POST", "/bookings", { ...holdBody, customerName: "Next Customer" }, ownerTok);
+    check("date is free again after the manual cancel -> 201", reHold.status === 201, reHold);
   } finally {
     console.log("\n[cleanup] removing throwaway users");
     const ids = [admin.id, ownerId, policyUserId, binOwnerId].filter(Boolean) as string[];
@@ -316,6 +337,9 @@ async function main() {
       where: { OR: [{ userId: { in: ids } }, { details: { path: ["ownerId"], equals: ownerId ?? "" } }] },
     });
     await prisma.$executeRaw`DELETE FROM "owner_payments" WHERE "ownerId" = ANY(${ids}::text[])`;
+    await prisma.booking.deleteMany({ where: { hall: { ownerId: { in: ids } } } });
+    await prisma.customer.deleteMany({ where: { ownerId: { in: ids } } });
+    await prisma.hall.deleteMany({ where: { ownerId: { in: ids } } });
     await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.$disconnect();

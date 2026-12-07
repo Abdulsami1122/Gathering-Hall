@@ -12,9 +12,6 @@ export const createBookingSchema = z.object({
   status: z.enum(["HOLD", "CONFIRMED"]).default("HOLD"),
   totalAmount: z.coerce.number().positive("Total amount must be greater than zero"),
   advanceAmount: z.coerce.number().min(0, "Advance amount cannot be negative").default(0),
-  holdHours: z.coerce.number().int().refine((h) => h === 24 || h === 48, {
-    message: "Hold duration must be 24 or 48 hours",
-  }).optional().default(24),
   session: z.enum(["DAY", "NIGHT"]).optional().default("DAY"),
   notes: z.string().optional().nullable(),
 }).refine((data) => data.advanceAmount <= data.totalAmount, {
@@ -39,10 +36,6 @@ export const updateBookingSchema = z.object({
 export const confirmBookingSchema = z.object({
   advanceAmount: z.coerce.number().min(0).optional(),
   notes: z.string().optional().nullable(),
-});
-
-export const extendHoldSchema = z.object({
-  additionalHours: z.coerce.number().int().positive().max(72).default(24),
 });
 
 export const cancelBookingSchema = z.object({

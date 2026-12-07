@@ -7,7 +7,6 @@ import {
   updateBookingSchema,
   confirmBookingSchema,
   cancelBookingSchema,
-  extendHoldSchema,
   blockDateSchema,
 } from "../validators/booking.validator.js";
 import { STAFF_PERMISSIONS } from "../utils/permissions.js";
@@ -111,13 +110,6 @@ router.patch(
   requirePermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS),
   validate(cancelBookingSchema),
   (req, res, next) => bookingController.cancel(req, res, next)
-);
-
-router.patch(
-  "/:id/hold",
-  requirePermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS),
-  validate(extendHoldSchema),
-  (req, res, next) => bookingController.extendHold(req, res, next)
 );
 
 router.post(

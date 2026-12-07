@@ -102,7 +102,6 @@ export const bookingApi = {
     status?: "HOLD" | "CONFIRMED";
     totalAmount: number;
     advanceAmount?: number;
-    holdHours?: number;
     session?: "DAY" | "NIGHT";
     notes?: string | null;
   }) {
@@ -152,10 +151,6 @@ export const bookingApi = {
     const body =
       typeof payload === "string" ? { reason: payload, confirmed: true } : payload;
     return api.patch<{ booking: Booking; refund?: any }>(`/bookings/${id}/cancel`, body);
-  },
-
-  async extendHold(id: string, additionalHours: number = 24) {
-    return api.patch<{ booking: Booking }>(`/bookings/${id}/hold`, { additionalHours });
   },
 
   async blockDate(data: { hallId: string; date: string; reason: string; session?: "DAY" | "NIGHT" | "BOTH" }) {

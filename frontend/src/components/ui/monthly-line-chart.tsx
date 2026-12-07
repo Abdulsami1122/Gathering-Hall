@@ -209,6 +209,7 @@ export function MonthlyLineChart({
           return (
             <button
               key={pt.idx}
+              data-print-keep="true"
               type="button"
               onMouseEnter={() => setHoveredIdx(pt.idx)}
               onMouseLeave={() => setHoveredIdx(null)}

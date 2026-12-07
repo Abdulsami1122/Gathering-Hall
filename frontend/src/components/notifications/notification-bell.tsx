@@ -121,7 +121,7 @@ export function NotificationBell({ role }: NotificationBellProps) {
   const allNotifications: NotificationItem[] = [];
 
   if (isOwnerSide) {
-    // 1. Expiring Holds alerts
+    // 1. Bookings on hold (awaiting confirmation)
     if (holdsData && holdsData.length > 0) {
       holdsData.forEach((b: any) => {
         const isNight = b.notes?.includes("[SESSION:NIGHT]");
@@ -129,9 +129,7 @@ export function NotificationBell({ role }: NotificationBellProps) {
           id: `hold-${b.id}`,
           title: "Temporary Hold Active",
           message: `${b.customerName} on ${b.eventDate} (${isNight ? "🌙 Night" : "☀️ Day"}) requires confirmation.`,
-          time: b.holdExpiresAt
-            ? `Expires: ${new Date(b.holdExpiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : "Active Hold",
+          time: "On hold",
           type: "warning",
           link: "/dashboard/bookings",
           icon: Clock,

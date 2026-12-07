@@ -205,6 +205,27 @@ body[data-scroll-locked="true"] main {
     display: none !important;
   }
 
+  /* Chart columns are buttons for hover/select on screen, but they ARE the chart in print */
+  button[data-print-keep="true"] {
+    display: flex !important;
+  }
+
+  /* On-screen scale-to-fit preview wrappers print at full size */
+  .scaled-sheet-wrap,
+  .scaled-sheet-inner {
+    width: 100% !important;
+    height: auto !important;
+    transform: none !important;
+    max-width: none !important;
+  }
+
+  /* Inputs, selects and filter controls never belong on paper */
+  input,
+  select,
+  textarea {
+    display: none !important;
+  }
+
   /* Disable animations and transforms so print flow never clips or offsets */
   *,
   *::before,

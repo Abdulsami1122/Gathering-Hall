@@ -21,7 +21,6 @@ export interface SessionSettings {
   dayEnd: string;
   nightStart: string;
   nightEnd: string;
-  autoHoldHours: number;
   currency: string;
 }
 
@@ -30,7 +29,6 @@ export const DEFAULT_SESSION_SETTINGS: SessionSettings = {
   dayEnd: "16:00",
   nightStart: "18:00",
   nightEnd: "00:00",
-  autoHoldHours: 48,
   currency: "PKR",
 };
 

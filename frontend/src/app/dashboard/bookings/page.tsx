@@ -134,6 +134,7 @@ export default function OwnerBookingsPage() {
     top?: number;
     bottom?: number;
     right: number;
+    maxHeight: number;
   } | null>(null);
   const [receivePaymentBooking, setReceivePaymentBooking] = useState<Booking | null>(null);
   const [paymentHistoryBooking, setPaymentHistoryBooking] = useState<Booking | null>(null);
@@ -175,7 +176,6 @@ export default function OwnerBookingsPage() {
     status: "HOLD" | "CONFIRMED";
     totalAmount: number | "";
     advanceAmount: number | "";
-    holdHours: number;
     notes: string;
   }>({
     hallId: "",
@@ -189,16 +189,9 @@ export default function OwnerBookingsPage() {
     status: "HOLD" as "HOLD" | "CONFIRMED",
     totalAmount: 150000,
     advanceAmount: 30000,
-    holdHours: sessionSettings.autoHoldHours || 48,
     notes: "",
   });
 
-  // Sync default autoHoldHours from Owner Settings
-  useEffect(() => {
-    if (sessionSettings.autoHoldHours) {
-      setBookingForm((prev) => ({ ...prev, holdHours: sessionSettings.autoHoldHours }));
-    }
-  }, [sessionSettings.autoHoldHours]);
 
   // Close action menus when clicking outside, pressing Escape, or scrolling
   useEffect(() => {
@@ -1338,16 +1331,22 @@ export default function OwnerBookingsPage() {
                                 return;
                               }
                               const rect = e.currentTarget.getBoundingClientRect();
-                              const spaceBelow = window.innerHeight - rect.bottom;
-                              const spaceAbove = rect.top;
-                              const openUp = spaceBelow < 340 && spaceAbove > spaceBelow;
+                              // Keep the menu clear of the top bar (≈56px) and the screen edges
+                              const TOP_SAFE = 64;
+                              const EDGE = 12;
+                              const GAP = 6;
+                              const availBelow = window.innerHeight - rect.bottom - GAP - EDGE;
+                              const availAbove = rect.top - GAP - TOP_SAFE;
+                              const NEEDED = 340; // roughly the full menu height
+                              const openUp = availBelow < NEEDED && availAbove > availBelow;
                               setActionMenuBookingId(b.id);
                               setActionMenuCoords({
                                 booking: b,
-                                right: Math.max(12, window.innerWidth - rect.right),
+                                right: Math.max(EDGE, window.innerWidth - rect.right),
+                                maxHeight: Math.max(160, openUp ? availAbove : availBelow),
                                 ...(openUp
-                                  ? { bottom: Math.max(12, window.innerHeight - rect.top + 6) }
-                                  : { top: Math.min(window.innerHeight - 60, rect.bottom + 6) }),
+                                  ? { bottom: window.innerHeight - rect.top + GAP }
+                                  : { top: rect.bottom + GAP }),
                               });
                             }}
                             className="inline-flex items-center justify-center rounded-lg bg-[#1e382b] hover:bg-[#162a20] text-white px-2.5 py-1 text-xs font-bold tracking-widest transition cursor-pointer active:scale-95"
@@ -1392,8 +1391,9 @@ export default function OwnerBookingsPage() {
                   top: actionMenuCoords.top,
                   bottom: actionMenuCoords.bottom,
                   right: actionMenuCoords.right,
+                  maxHeight: actionMenuCoords.maxHeight,
                 }}
-                className="w-52 max-h-[calc(100vh-24px)] overflow-y-auto rounded-xl border border-[#e5ded4] bg-white p-1.5 shadow-2xl z-[70] text-left animate-in fade-in zoom-in-95 duration-100"
+                className="w-56 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-[#e5ded4] bg-white p-1.5 shadow-2xl z-[70] text-left animate-in fade-in zoom-in-95 duration-100"
               >
                 {/* 1. View Details */}
                 <button
@@ -1402,7 +1402,7 @@ export default function OwnerBookingsPage() {
                     setSelectedBooking(b);
                     close();
                   }}
-                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                  className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
                 >
                   <Eye className="h-3.5 w-3.5 text-[#7a6f60]" />
                   <span>View Details</span>
@@ -1416,7 +1416,7 @@ export default function OwnerBookingsPage() {
                       close();
                       handleOpenEditBooking(b);
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
                   >
                     <Edit2 className="h-3.5 w-3.5 text-[#1e382b]" />
                     <span>Edit Booking</span>
@@ -1432,7 +1432,7 @@ export default function OwnerBookingsPage() {
                       handleOpenReceivePayment(b);
                       close();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg bg-[#eaf5ef] px-3 py-2 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer my-0.5 disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="w-full flex items-center gap-2.5 rounded-lg bg-[#eaf5ef] px-3 py-1.5 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer my-0.5 disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <CreditCard className="h-3.5 w-3.5 text-[#1e382b]" />
                     <span>Receive Payment</span>
@@ -1447,7 +1447,7 @@ export default function OwnerBookingsPage() {
                       close();
                       handleOpenWaive(b);
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition cursor-pointer my-0.5"
+                    className="w-full flex items-center gap-2.5 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition cursor-pointer my-0.5"
                   >
                     <BadgePercent className="h-3.5 w-3.5 text-amber-700" />
                     <span>Waive Remaining</span>
@@ -1462,7 +1462,7 @@ export default function OwnerBookingsPage() {
                       setPaymentHistoryBooking(b);
                       close();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
                   >
                     <Clock className="h-3.5 w-3.5 text-[#7a6f60]" />
                     <span>Payment History</span>
@@ -1477,7 +1477,7 @@ export default function OwnerBookingsPage() {
                       setReceiptPayment({ booking: b });
                       close();
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
                   >
                     <Download className="h-3.5 w-3.5 text-[#7a6f60]" />
                     <span>Download Receipt</span>
@@ -1492,7 +1492,7 @@ export default function OwnerBookingsPage() {
                       close();
                       handleOpenRefundModal(b);
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg bg-sky-50/70 px-3 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100 transition cursor-pointer my-0.5"
+                    className="w-full flex items-center gap-2.5 rounded-lg bg-sky-50/70 px-3 py-1.5 text-xs font-semibold text-sky-900 hover:bg-sky-100 transition cursor-pointer my-0.5"
                   >
                     <RotateCcw className="h-3.5 w-3.5 text-sky-700" />
                     <span>Manage Refunds</span>
@@ -1507,7 +1507,7 @@ export default function OwnerBookingsPage() {
                       close();
                       handleOpenCancelModal(b);
                     }}
-                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                    className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5 text-rose-600" />
                     <span>Cancel Booking</span>
@@ -2330,7 +2330,7 @@ export default function OwnerBookingsPage() {
                 </div>
                 <div className="text-right">
                   <span className="inline-block rounded-md bg-[#eaf5ef] border border-[#cce5d6] px-2.5 py-1 text-xs font-bold font-mono text-[#1e382b]">
-                    BK-{selectedBooking.bookingNumber}
+                    {selectedBooking.bookingNumber}
                   </span>
                   <p className="text-[11px] text-[#7a6f60] font-mono mt-1">
                     Date: {new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
@@ -2441,13 +2441,10 @@ export default function OwnerBookingsPage() {
                 </div>
               </div>
 
-              {selectedBooking.status === "HOLD" && selectedBooking.holdExpiresAt && (
+              {selectedBooking.status === "HOLD" && (
                 <div className="rounded-xl bg-amber-50/80 border border-amber-200/60 p-3 text-xs text-amber-900 flex items-center gap-2">
                   <Clock className="h-4 w-4 shrink-0 text-amber-600" />
-                  <span>
-                    Temporary hold expires on:{" "}
-                    <strong>{new Date(selectedBooking.holdExpiresAt).toLocaleString()}</strong>
-                  </span>
+                  <span>On hold. This date stays reserved until you confirm or cancel the booking.</span>
                 </div>
               )}
 
@@ -2849,18 +2846,9 @@ export default function OwnerBookingsPage() {
             </div>
 
             {bookingForm.status === "HOLD" && (
-              <div>
-                <label className="block text-xs font-bold text-[#1f2421]">Hold Duration</label>
-                <select
-                  value={bookingForm.holdHours}
-                  onChange={(e) => setBookingForm({ ...bookingForm, holdHours: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
-                >
-                  <option value={24}>24 Hours</option>
-                  <option value={48}>48 Hours</option>
-                  <option value={72}>72 Hours</option>
-                </select>
-              </div>
+              <p className="rounded-lg bg-amber-50 border border-amber-200/70 px-3 py-2 text-[11px] text-amber-900">
+                This date stays on hold until you confirm or cancel it. It never expires automatically.
+              </p>
             )}
 
             <div>

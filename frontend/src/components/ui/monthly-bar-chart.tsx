@@ -153,6 +153,7 @@ export function MonthlyBarChart({
               return (
                 <button
                   key={`${item.yearMonth || item.month}-${idx}`}
+                  data-print-keep="true"
                   type="button"
                   onMouseEnter={() => setHoveredIdx(idx)}
                   onMouseLeave={() => setHoveredIdx(null)}
