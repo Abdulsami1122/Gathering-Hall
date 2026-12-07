@@ -19,9 +19,7 @@ export interface SystemSettings extends PublicSupportSettings {
   id?: string;
   platformName: string;
   maintenanceMode: boolean;
-  instantHallApproval: boolean;
   minPasswordLength: number;
-  sessionTimeoutDays: number;
   updatedAt?: string;
 }
 

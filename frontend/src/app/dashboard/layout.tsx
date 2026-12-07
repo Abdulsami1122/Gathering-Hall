@@ -197,40 +197,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     );
   }
 
-  if (user.status === "PENDING") {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f0e8] p-4">
-        <div className="max-w-md rounded-2xl border border-amber-200 bg-[#faf7f2] p-7 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-amber-100 text-amber-600">
-            <AlertCircle className="h-7 w-7" />
-          </div>
-          <h2 className="mt-4 text-xl font-bold text-[#1f2421]">Account Pending Approval</h2>
-          <p className="mt-2 text-sm text-[#6c726d] leading-relaxed">
-            Welcome, <strong>{user.name}</strong>. Your Hall Owner account is currently pending verification by the Super Admin. You will receive full access once approved.
-          </p>
-          <div className="mt-6">
-            <button
-              onClick={() => logout()}
-              className="w-full rounded-xl bg-[#ebe3d7] py-3 text-sm font-bold text-[#1f2421] hover:bg-[#dfd6c8] transition"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (user.status === "BLOCKED" || user.status === "REJECTED") {
+  if (user.role === "HALL_OWNER" && user.status !== "APPROVED") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f5f0e8] p-4">
         <div className="max-w-md rounded-2xl border border-red-200 bg-[#faf7f2] p-7 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl bg-red-100 text-red-600">
             <AlertCircle className="h-7 w-7" />
           </div>
-          <h2 className="mt-4 text-xl font-bold text-[#1f2421]">Account {user.status}</h2>
+          <h2 className="mt-4 text-xl font-bold text-[#1f2421]">Account Blocked</h2>
           <p className="mt-2 text-sm text-[#6c726d] leading-relaxed">
-            Your Hall Owner account has been {user.status.toLowerCase()}. Please contact system administration for assistance.
+            Your Hall Owner account has been blocked by the administrator. Please contact support for assistance.
           </p>
           <div className="mt-6">
             <button

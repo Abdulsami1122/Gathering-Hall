@@ -3,6 +3,7 @@ import { hashPassword, comparePassword } from "../utils/password.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
 import { Role, OwnerStatus } from "@prisma/client";
 import { UserDTO, AuthPayload } from "../types/user.types.js";
+import { settingsService } from "./settings.service.js";
 import { ALL_STAFF_PERMISSIONS } from "../utils/permissions.js";
 import {
   ensureStaffSchema,
@@ -44,6 +45,7 @@ export class AuthService {
       throw new Error("An account with this phone number already exists.");
     }
 
+    await settingsService.assertPasswordPolicy(data.password);
     const hashedPassword = await hashPassword(data.password);
 
     const user = await prisma.user.create({
@@ -53,7 +55,8 @@ export class AuthService {
         phone: data.phone.trim(),
         password: hashedPassword,
         role: Role.HALL_OWNER,
-        status: OwnerStatus.PENDING,
+        // Owners are active immediately; the Super Admin can block them later.
+        status: OwnerStatus.APPROVED,
       },
     });
 
@@ -84,8 +87,7 @@ export class AuthService {
 
     return {
       user: userDto,
-      message:
-        "Registration successful. Your account is currently PENDING approval by the Super Admin. You will be able to access the dashboard once approved.",
+      message: "Account created successfully. You can sign in now.",
     };
   }
 
@@ -133,15 +135,17 @@ export class AuthService {
       if (!parentOwner || parentOwner.status !== OwnerStatus.APPROVED) {
         throw new Error("Your hall owner's account is currently inactive or pending approval.");
       }
-    } else if (user.role === Role.HALL_OWNER) {
-      if (user.status === OwnerStatus.PENDING) {
-        throw new Error("Your account is currently PENDING Super Admin approval. Please contact support.");
-      }
-      if (user.status === OwnerStatus.BLOCKED) {
-        throw new Error("Your account has been BLOCKED by the Super Admin. Access denied.");
-      }
-      if (user.status === OwnerStatus.REJECTED) {
-        throw new Error("Your registration request was REJECTED by the Super Admin.");
+    } else if (user.role === Role.HALL_OWNER && user.status !== OwnerStatus.APPROVED) {
+      throw new Error("Your account has been BLOCKED by the Super Admin. Access denied.");
+    }
+
+    if (resolved.effectiveRole !== "SUPER_ADMIN") {
+      const policy = await settingsService.getSecurityPolicy();
+      if (policy.maintenanceMode) {
+        throw Object.assign(
+          new Error("The platform is under maintenance. Please try again shortly."),
+          { statusCode: 503 }
+        );
       }
     }
 
@@ -273,6 +277,25 @@ export class AuthService {
     });
 
     return { accessToken: newAccessToken, refreshToken: newRefreshToken };
+  }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<void> {
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw Object.assign(new Error("User not found."), { statusCode: 404 });
+
+    const ok = await comparePassword(currentPassword, user.password);
+    if (!ok) throw Object.assign(new Error("Current password is incorrect."), { statusCode: 400 });
+    if (currentPassword === newPassword) {
+      throw Object.assign(new Error("New password must be different from the current one."), {
+        statusCode: 400,
+      });
+    }
+    await settingsService.assertPasswordPolicy(newPassword);
+
+    await prisma.user.update({ where: { id: userId }, data: { password: await hashPassword(newPassword) } });
+    // Sign out every other session; the caller keeps their current access token until it expires.
+    await prisma.refreshToken.deleteMany({ where: { userId } });
+    await prisma.auditLog.create({ data: { userId, action: "PASSWORD_CHANGED" } });
   }
 
   async logout(userId: string, refreshToken?: string): Promise<void> {

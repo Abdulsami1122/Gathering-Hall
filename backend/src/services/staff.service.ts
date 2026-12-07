@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { OwnerStatus, Role } from "@prisma/client";
 import { prisma } from "../config/prisma.js";
 import { AuthPayload } from "../types/user.types.js";
+import { settingsService } from "./settings.service.js";
 import { hashPassword } from "../utils/password.js";
 import { getEffectiveOwnerId, sanitizePermissions } from "../utils/permissions.js";
 import { ensureStaffSchema, getUserStaffMeta } from "../utils/staffSchema.js";
@@ -87,6 +88,7 @@ export class StaffService {
       throw new Error("An account with this email address already exists.");
     }
 
+    await settingsService.assertPasswordPolicy(data.password);
     const hashedPassword = await hashPassword(data.password);
     const newId = crypto.randomUUID();
     const now = new Date();
@@ -226,6 +228,7 @@ export class StaffService {
 
   async resetPassword(actor: AuthPayload, staffId: string, newPassword: string): Promise<void> {
     const { ownerId } = await this.findScopedStaffOrThrow(staffId, actor);
+    await settingsService.assertPasswordPolicy(newPassword);
     const hashed = await hashPassword(newPassword);
     const now = new Date();
 

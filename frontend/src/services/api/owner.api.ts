@@ -4,13 +4,42 @@ import { User } from "./auth.api";
 export interface OwnerWithStats extends User {
   hallsCount: number;
   bookingsCount: number;
+  createdAt: string;
+  lastLoginAt?: string | null;
+  isNew?: boolean;
+  isRecentlyActive?: boolean;
   _count?: { halls: number; bookings: number };
 }
 
 export type Owner = OwnerWithStats;
 
+export interface DeletedOwner {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  createdAt: string;
+  deletedAt: string;
+  hallsCount: number;
+  bookingsCount: number;
+}
+
+export interface OwnerAccessSummary {
+  total: number;
+  active: number;
+  blocked: number;
+  other: number;
+  newSignups: number;
+  recentlyActive: number;
+  inactive: number;
+}
+
 export const ownerApi = {
-  async getAll(params?: { search?: string; status?: string; page?: number; limit?: number }) {
+  async getSummary() {
+    return api.get<{ summary: OwnerAccessSummary }>("/owners/summary");
+  },
+
+  async getAll(params?: { search?: string; status?: string; newOnly?: boolean; page?: number; limit?: number }) {
     return api.get<{ owners: Owner[]; pagination: { total: number; page: number; totalPages: number } }>(
       "/owners",
       { params }
@@ -56,7 +85,19 @@ export const ownerApi = {
     return api.post<{ success: boolean; message: string }>(`/owners/${id}/reset-password`, { newPassword });
   },
 
-  async getActivities(id: string) {
-    return api.get<{ activities: any[] }>(`/owners/${id}/activities`);
+  async remove(id: string) {
+    return api.delete(`/owners/${id}`);
+  },
+
+  async getRecycleBin() {
+    return api.get<{ owners: DeletedOwner[] }>("/owners/recycle-bin");
+  },
+
+  async restore(id: string) {
+    return api.post(`/owners/${id}/restore`);
+  },
+
+  async purge(id: string) {
+    return api.delete(`/owners/${id}/permanent`);
   },
 };

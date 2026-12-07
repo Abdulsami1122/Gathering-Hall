@@ -1,0 +1,292 @@
+/**
+ * End-to-end test for owner sign-up + Super Admin access control.
+ * Runs against a REAL running backend (default http://localhost:5055) and the real DB,
+ * using throwaway users that are deleted at the end.
+ *
+ *   PORT=5055 npm run dev      (terminal 1)
+ *   npx tsx tests/owner-access.test.ts   (terminal 2)
+ */
+import "../src/config/env.js"; // loads .env.local first
+import { prisma } from "../src/config/prisma.js";
+import { hashPassword } from "../src/utils/password.js";
+import { Role, OwnerStatus } from "@prisma/client";
+
+const BASE = process.env.TEST_BASE_URL || "http://localhost:5055/api";
+const stamp = Date.now();
+const ownerEmail = `test-owner-${stamp}@example.test`;
+const ownerPhone = `0399${String(stamp).slice(-7)}`;
+const ownerPass = "TestPass123";
+const adminEmail = `test-admin-${stamp}@example.test`;
+const adminPass = "AdminPass123";
+
+let passed = 0;
+let failed = 0;
+function check(name: string, cond: boolean, extra?: unknown) {
+  if (cond) {
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } else {
+    failed++;
+    console.log(`  ✗ ${name}`, extra !== undefined ? JSON.stringify(extra) : "");
+  }
+}
+
+async function call(method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let json: any = null;
+  try {
+    json = await res.json();
+  } catch {}
+  return { status: res.status, json };
+}
+
+async function main() {
+  console.log(`=== Owner access test against ${BASE} ===`);
+
+  // Temporary super admin
+  const admin = await prisma.user.create({
+    data: {
+      name: "Test Admin",
+      email: adminEmail,
+      phone: `0388${String(stamp).slice(-7)}`,
+      password: await hashPassword(adminPass),
+      role: Role.SUPER_ADMIN,
+      status: OwnerStatus.APPROVED,
+    },
+  });
+
+  let ownerId: string | undefined;
+  let policyUserId: string | undefined;
+  let binOwnerId: string | undefined;
+  try {
+    console.log("\n[1] Owner registration is instant (no pending)");
+    const reg = await call("POST", "/auth/register", {
+      name: "Test Owner",
+      email: ownerEmail,
+      phone: ownerPhone,
+      password: ownerPass,
+    });
+    check("register returns 201", reg.status === 201, reg);
+    check("new owner status is APPROVED", reg.json?.data?.user?.status === "APPROVED", reg.json?.data?.user);
+    ownerId = reg.json?.data?.user?.id;
+
+    const dup = await call("POST", "/auth/register", {
+      name: "Test Owner",
+      email: ownerEmail,
+      phone: ownerPhone,
+      password: ownerPass,
+    });
+    check("duplicate registration -> 409", dup.status === 409, dup);
+
+    console.log("\n[2] Owner can sign in directly");
+    const bad = await call("POST", "/auth/login", { email: ownerEmail, password: "wrong-pass" });
+    check("wrong password -> 401", bad.status === 401, bad);
+    const login = await call("POST", "/auth/login", { email: ownerEmail, password: ownerPass });
+    check("owner login -> 200", login.status === 200, login);
+    const ownerToken: string = login.json?.data?.token;
+    check("owner receives token", !!ownerToken);
+    const halls = await call("GET", "/halls", undefined, ownerToken);
+    check("owner can use dashboard API (GET /halls) -> 200", halls.status === 200, halls);
+
+    console.log("\n[3] Super Admin sees the new sign-up");
+    const adminLogin = await call("POST", "/auth/login", { email: adminEmail, password: adminPass });
+    check("super admin login -> 200", adminLogin.status === 200, adminLogin);
+    const adminToken: string = adminLogin.json?.data?.token;
+
+    const sum1 = await call("GET", "/owners/summary", undefined, adminToken);
+    check("summary -> 200", sum1.status === 200, sum1);
+    const s1 = sum1.json?.data?.summary;
+    check("summary has counts", s1 && typeof s1.total === "number" && s1.newSignups >= 1 && s1.active >= 1, s1);
+
+    const fresh = await call("GET", `/owners?newOnly=true&search=${encodeURIComponent(ownerEmail)}`, undefined, adminToken);
+    const row = fresh.json?.data?.owners?.find((o: any) => o.id === ownerId);
+    check("owner appears in new sign-ups", !!row, fresh.json);
+    check("row flagged isNew", row?.isNew === true, row);
+    check("row has lastLoginAt after login", !!row?.lastLoginAt, row);
+    check("row isRecentlyActive", row?.isRecentlyActive === true, row);
+    check("row status APPROVED", row?.status === "APPROVED", row);
+
+    console.log("\n[4] Super Admin blocks the owner");
+    const block = await call("PATCH", `/owners/${ownerId}/status`, { status: "BLOCKED" }, adminToken);
+    check("block -> 200", block.status === 200 && block.json?.data?.owner?.status === "BLOCKED", block);
+    const halls2 = await call("GET", "/halls", undefined, ownerToken);
+    check("blocked owner's existing token is rejected -> 403", halls2.status === 403, halls2);
+    const login2 = await call("POST", "/auth/login", { email: ownerEmail, password: ownerPass });
+    check("blocked owner cannot sign in -> 403", login2.status === 403, login2);
+    check("message says BLOCKED", /blocked/i.test(login2.json?.message || ""), login2.json);
+    const tokens = await prisma.refreshToken.count({ where: { userId: ownerId } });
+    check("owner's refresh tokens revoked", tokens === 0, tokens);
+
+    const blockedList = await call("GET", `/owners?status=BLOCKED&search=${encodeURIComponent(ownerEmail)}`, undefined, adminToken);
+    check("owner listed under Blocked", !!blockedList.json?.data?.owners?.find((o: any) => o.id === ownerId), blockedList.json);
+    const sum2 = await call("GET", "/owners/summary", undefined, adminToken);
+    check("blocked count increased", sum2.json?.data?.summary?.blocked === (s1.blocked + 1), sum2.json?.data?.summary);
+
+    console.log("\n[5] Super Admin unblocks the owner");
+    const unblock = await call("PATCH", `/owners/${ownerId}/status`, { status: "APPROVED" }, adminToken);
+    check("unblock -> 200", unblock.status === 200 && unblock.json?.data?.owner?.status === "APPROVED", unblock);
+    const login3 = await call("POST", "/auth/login", { email: ownerEmail, password: ownerPass });
+    check("owner can sign in again -> 200", login3.status === 200, login3);
+    const halls3 = await call("GET", "/halls", undefined, login3.json?.data?.token);
+    check("owner API works again -> 200", halls3.status === 200, halls3);
+
+    console.log("\n[6] Access control");
+    const forbidden = await call("GET", "/owners/summary", undefined, login3.json?.data?.token);
+    check("owner cannot read Super Admin summary -> 403", forbidden.status === 403, forbidden);
+    const forbidden2 = await call("PATCH", `/owners/${ownerId}/status`, { status: "BLOCKED" }, login3.json?.data?.token);
+    check("owner cannot block anyone -> 403", forbidden2.status === 403, forbidden2);
+    const anon = await call("GET", "/owners/summary");
+    check("anonymous -> 401", anon.status === 401, anon);
+    const invalid = await call("PATCH", `/owners/${ownerId}/status`, { status: "NOPE" }, adminToken);
+    check("invalid status -> 400", invalid.status === 400, invalid);
+    // restrict statuses: PENDING is no longer a valid state
+    const pend = await call("PATCH", `/owners/${ownerId}/status`, { status: "PENDING" }, adminToken);
+    check("PENDING status is rejected -> 400", pend.status === 400, pend);
+    const missing = await call("PATCH", `/owners/00000000-0000-0000-0000-000000000000/status`, { status: "BLOCKED" }, adminToken);
+    check("unknown owner -> 500-free clean error (404/400)", missing.status === 404 || missing.status === 400, missing);
+    const detail = await call("GET", `/owners/${ownerId}`, undefined, adminToken);
+    check("owner detail returns the REQUESTED owner", detail.json?.data?.owner?.id === ownerId, detail.json);
+
+    console.log("\n[7] Security settings are enforced");
+    const cur = (await call("GET", "/settings/system", undefined, adminToken)).json?.data?.settings;
+    const full = {
+      platformName: cur.platformName,
+      supportPhone: cur.supportPhone,
+      supportWhatsApp: cur.supportWhatsApp,
+      supportEmail: cur.supportEmail,
+      maintenanceMode: cur.maintenanceMode,
+      minPasswordLength: cur.minPasswordLength,
+    };
+    try {
+      // 7a. minimum password length
+      await call("PUT", "/settings/system", { ...full, minPasswordLength: 10 }, adminToken);
+      const polEmail = `policy-${stamp}@example.test`;
+      const polPhone = `0377${String(stamp).slice(-7)}`;
+      const shortReg = await call("POST", "/auth/register", { name: "Policy Test", email: polEmail, phone: polPhone, password: "short1234" });
+      check("password below configured minimum is rejected -> 400", shortReg.status === 400, shortReg);
+      const longReg = await call("POST", "/auth/register", { name: "Policy Test", email: polEmail, phone: polPhone, password: "longenough1234" });
+      check("password meeting the minimum is accepted -> 201", longReg.status === 201, longReg);
+      policyUserId = longReg.json?.data?.user?.id;
+      await call("PUT", "/settings/system", { ...full, minPasswordLength: cur.minPasswordLength }, adminToken);
+
+      // 7b. maintenance mode
+      await call("PUT", "/settings/system", { ...full, maintenanceMode: true }, adminToken);
+      const mLogin = await call("POST", "/auth/login", { email: ownerEmail, password: ownerPass });
+      check("owner login during maintenance -> 503", mLogin.status === 503, mLogin);
+      const mTok = await call("GET", "/halls", undefined, login3.json?.data?.token);
+      check("owner API during maintenance -> 503", mTok.status === 503, mTok);
+      const aLogin = await call("POST", "/auth/login", { email: adminEmail, password: adminPass });
+      check("super admin still signs in during maintenance -> 200", aLogin.status === 200, aLogin);
+      await call("PUT", "/settings/system", { ...full, maintenanceMode: false }, adminToken);
+      const back = await call("POST", "/auth/login", { email: ownerEmail, password: ownerPass });
+      check("owner login works again after maintenance -> 200", back.status === 200, back);
+    } finally {
+      await call("PUT", "/settings/system", full, adminToken); // always restore the real settings
+    }
+
+    console.log("\n[8] Super admin changes own password");
+    const wrong = await call("PUT", "/auth/password", { currentPassword: "nope", newPassword: "NewAdminPass123" }, adminToken);
+    check("wrong current password -> 400", wrong.status === 400, wrong);
+    const same = await call("PUT", "/auth/password", { currentPassword: adminPass, newPassword: adminPass }, adminToken);
+    check("same password -> 400", same.status === 400, same);
+    const okPw = await call("PUT", "/auth/password", { currentPassword: adminPass, newPassword: "NewAdminPass123" }, adminToken);
+    check("password change -> 200", okPw.status === 200, okPw);
+    const oldLogin = await call("POST", "/auth/login", { email: adminEmail, password: adminPass });
+    check("old password no longer works -> 401", oldLogin.status === 401, oldLogin);
+    const newLogin = await call("POST", "/auth/login", { email: adminEmail, password: "NewAdminPass123" });
+    check("new password works -> 200", newLogin.status === 200, newLogin);
+
+    console.log("\n[9] Delete owner -> recycle bin -> restore / delete forever");
+    const bEmail = `bin-${stamp}@example.test`;
+    const bPhone = `0355${String(stamp).slice(-7)}`;
+    const bReg = await call("POST", "/auth/register", { name: "Bin Owner", email: bEmail, phone: bPhone, password: "BinOwner123" });
+    binOwnerId = bReg.json?.data?.user?.id;
+    const bLogin = await call("POST", "/auth/login", { email: bEmail, password: "BinOwner123" });
+    const bToken: string = bLogin.json?.data?.token;
+    // give the owner a hall, a customer and a booking so we can prove the data follows the owner
+    const hall = await prisma.hall.create({
+      data: { ownerId: binOwnerId!, name: "Bin Hall", city: "X", area: "Y", address: "Z", capacity: 100, priceWeekday: 1, priceWeekend: 1 },
+    });
+    const cust = await prisma.customer.create({ data: { ownerId: binOwnerId!, name: "C", phone: "0300000000" } });
+    await prisma.booking.create({
+      data: {
+        bookingNumber: `BIN-${stamp}`, hallId: hall.id, customerId: cust.id, customerName: "C", customerPhone: "0300000000",
+        eventDate: "2030-01-01", totalAmount: 100, remainingAmount: 100,
+      },
+    });
+
+    const before = (await call("GET", "/owners/summary", undefined, adminToken)).json?.data?.summary;
+    const notOwner = await call("DELETE", `/owners/${binOwnerId}`, undefined, bToken);
+    check("an owner cannot delete owners -> 403", notOwner.status === 403, notOwner);
+    const del = await call("DELETE", `/owners/${binOwnerId}`, undefined, adminToken);
+    check("delete owner -> 200", del.status === 200, del);
+    const afterSum = (await call("GET", "/owners/summary", undefined, adminToken)).json?.data?.summary;
+    check("owner count drops by one", afterSum.total === before.total - 1, { before, afterSum });
+    const listAll = await call("GET", `/owners?search=${encodeURIComponent(bEmail)}`, undefined, adminToken);
+    check("deleted owner hidden from owner lists", (listAll.json?.data?.owners || []).length === 0, listAll.json);
+    const gone = await call("GET", `/owners/${binOwnerId}`, undefined, adminToken);
+    check("deleted owner detail -> 404", gone.status === 404, gone);
+    const bLogin2 = await call("POST", "/auth/login", { email: bEmail, password: "BinOwner123" });
+    check("deleted owner cannot sign in -> 403", bLogin2.status === 403, bLogin2);
+    const bApi = await call("GET", "/halls", undefined, bToken);
+    check("deleted owner's old session is rejected -> 403", bApi.status === 403, bApi);
+
+    const bin = await call("GET", "/owners/recycle-bin", undefined, adminToken);
+    const binRow = bin.json?.data?.owners?.find((o: any) => o.id === binOwnerId);
+    check("owner appears in recycle bin", !!binRow, bin.json);
+    check("bin shows hall + booking counts", binRow?.hallsCount === 1 && binRow?.bookingsCount === 1, binRow);
+    const binForbidden = await call("GET", "/owners/recycle-bin", undefined, login3.json?.data?.token);
+    check("owner cannot see the recycle bin -> 403", binForbidden.status === 403, binForbidden);
+
+    const purgeLive = await call("DELETE", `/owners/${ownerId}/permanent`, undefined, adminToken);
+    check("cannot permanently delete an owner that is not in the bin -> 404", purgeLive.status === 404, purgeLive);
+
+    const restore = await call("POST", `/owners/${binOwnerId}/restore`, undefined, adminToken);
+    check("restore -> 200", restore.status === 200 && restore.json?.data?.owner?.status === "APPROVED", restore);
+    const listBack = await call("GET", `/owners?search=${encodeURIComponent(bEmail)}`, undefined, adminToken);
+    check("restored owner is back in the owner list", (listBack.json?.data?.owners || []).length === 1, listBack.json);
+    const bLogin3 = await call("POST", "/auth/login", { email: bEmail, password: "BinOwner123" });
+    check("restored owner can sign in again -> 200", bLogin3.status === 200, bLogin3);
+    const hallAfter = await prisma.hall.count({ where: { ownerId: binOwnerId! } });
+    check("owner data was kept", hallAfter === 1, hallAfter);
+
+    // a blocked owner stays blocked after delete + restore
+    await call("PATCH", `/owners/${binOwnerId}/status`, { status: "BLOCKED" }, adminToken);
+    await call("DELETE", `/owners/${binOwnerId}`, undefined, adminToken);
+    await call("POST", `/owners/${binOwnerId}/restore`, undefined, adminToken);
+    const stillBlocked = await call("GET", `/owners/${binOwnerId}`, undefined, adminToken);
+    check("blocked owner is still blocked after restore", stillBlocked.json?.data?.owner?.status === "BLOCKED", stillBlocked.json);
+
+    await call("DELETE", `/owners/${binOwnerId}`, undefined, adminToken);
+    const purge = await call("DELETE", `/owners/${binOwnerId}/permanent`, undefined, adminToken);
+    check("delete forever -> 200", purge.status === 200, purge);
+    check("owner row is gone", (await prisma.user.findUnique({ where: { id: binOwnerId! } })) === null);
+    check("their hall, customer and booking are gone", (await prisma.hall.count({ where: { id: hall.id } })) === 0 && (await prisma.booking.count({ where: { bookingNumber: `BIN-${stamp}` } })) === 0);
+    binOwnerId = undefined;
+  } finally {
+    console.log("\n[cleanup] removing throwaway users");
+    const ids = [admin.id, ownerId, policyUserId, binOwnerId].filter(Boolean) as string[];
+    await prisma.auditLog.deleteMany({
+      where: { OR: [{ userId: { in: ids } }, { details: { path: ["ownerId"], equals: ownerId ?? "" } }] },
+    });
+    await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
+    await prisma.user.deleteMany({ where: { id: { in: ids } } });
+    await prisma.$disconnect();
+  }
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch(async (e) => {
+  console.error(e);
+  await prisma.$disconnect();
+  process.exit(1);
+});

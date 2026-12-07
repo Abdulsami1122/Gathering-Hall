@@ -167,14 +167,14 @@ export function NotificationBell({ role }: NotificationBellProps) {
     });
   } else {
     // SUPER_ADMIN Notifications: Hall Owner & System Administration
-    if (overviewData?.pendingOwners > 0) {
+    if (overviewData?.blockedOwners > 0) {
       allNotifications.push({
-        id: `sa-pending-owners-${overviewData.pendingOwners}`,
-        title: "Pending Owner Approvals",
-        message: `${overviewData.pendingOwners} new hall owner registration(s) require verification.`,
-        time: "Action Required",
+        id: `sa-blocked-owners-${overviewData.blockedOwners}`,
+        title: "Blocked Owner Accounts",
+        message: `${overviewData.blockedOwners} owner account(s) are currently blocked.`,
+        time: "Owner Access",
         type: "warning",
-        link: "/super-admin/owners",
+        link: "/super-admin/access",
         icon: Users,
       });
     }

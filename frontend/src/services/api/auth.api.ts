@@ -37,6 +37,10 @@ export const authApi = {
     return api.post<{ token: string }>("/auth/refresh");
   },
 
+  async changePassword(data: { currentPassword: string; newPassword: string }) {
+    return api.put<null>("/auth/password", data);
+  },
+
   async updateProfile(data: { name?: string; phone?: string }) {
     return api.put<{ user: User }>("/auth/profile", data);
   },

@@ -25,8 +25,39 @@ const DEFAULT_SYSTEM_SETTINGS = {
   sessionTimeoutDays: 30,
 };
 
+export interface SecurityPolicy {
+  maintenanceMode: boolean;
+  minPasswordLength: number;
+}
+
 export class SettingsService {
   private tableInitialized = false;
+  private policyCache: { value: SecurityPolicy; at: number } | null = null;
+
+  /** Maintenance flag + password policy, cached briefly so every request doesn't hit the DB. */
+  async getSecurityPolicy(): Promise<SecurityPolicy> {
+    if (this.policyCache && Date.now() - this.policyCache.at < 10_000) {
+      return this.policyCache.value;
+    }
+    const s = await this.getSystemSettings();
+    const value = {
+      maintenanceMode: Boolean(s.maintenanceMode),
+      minPasswordLength: Number(s.minPasswordLength) || 6,
+    };
+    this.policyCache = { value, at: Date.now() };
+    return value;
+  }
+
+  /** Throws a 400 error if the password is shorter than the configured minimum. */
+  async assertPasswordPolicy(password: string): Promise<void> {
+    const { minPasswordLength } = await this.getSecurityPolicy();
+    if (!password || password.length < minPasswordLength) {
+      throw Object.assign(
+        new Error(`Password must be at least ${minPasswordLength} characters long.`),
+        { statusCode: 400 }
+      );
+    }
+  }
 
   private async ensureSystemSettingsTable(): Promise<void> {
     if (this.tableInitialized) return;
@@ -165,6 +196,7 @@ export class SettingsService {
       LIMIT 1
     `;
 
+    this.policyCache = null;
     return updated[0];
   }
 

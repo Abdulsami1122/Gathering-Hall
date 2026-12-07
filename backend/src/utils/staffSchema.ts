@@ -33,6 +33,13 @@ export async function ensureStaffSchema(): Promise<void> {
       ADD COLUMN IF NOT EXISTS "isActive" BOOLEAN NOT NULL DEFAULT true
     `);
 
+    // Soft-delete support for hall owners (Super Admin recycle bin)
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "users"
+      ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "deletedPrevStatus" TEXT
+    `);
+
     await prisma.$executeRawUnsafe(`
       CREATE INDEX IF NOT EXISTS "users_ownerId_idx" ON "users"("ownerId")
     `);
@@ -81,6 +88,20 @@ export async function getStaffUserIds(): Promise<string[]> {
     SELECT id FROM "users" WHERE COALESCE("isStaff", false) = true
   `;
   return rows.map((r) => r.id);
+}
+
+export async function getDeletedOwnerIds(): Promise<string[]> {
+  await ensureStaffSchema();
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "users" WHERE "deletedAt" IS NOT NULL
+  `;
+  return rows.map((r) => r.id);
+}
+
+/** Staff accounts + owners in the recycle bin: never shown in normal owner lists or counts. */
+export async function getHiddenOwnerIds(): Promise<string[]> {
+  const [staff, deleted] = await Promise.all([getStaffUserIds(), getDeletedOwnerIds()]);
+  return [...staff, ...deleted];
 }
 
 export function resolveEffectiveRoleAndPerms(meta: {

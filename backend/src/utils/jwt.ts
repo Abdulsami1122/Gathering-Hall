@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 import { AuthPayload } from "../types/user.types.js";
@@ -12,8 +13,11 @@ export function signAccessToken(payload: AuthPayload): string {
 }
 
 export function signRefreshToken(payload: { userId: string }): string {
+  // A unique token id (jti) guarantees two logins in the same second never collide
+  // on the unique refresh-token column.
   return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
     expiresIn: REFRESH_EXPIRES_IN,
+    jwtid: crypto.randomUUID(),
   });
 }
 

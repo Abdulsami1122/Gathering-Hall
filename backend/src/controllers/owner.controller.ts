@@ -21,11 +21,21 @@ export class OwnerController {
     try {
       const search = req.query.search as string | undefined;
       const status = req.query.status as OwnerStatus | undefined;
+      const newOnly = req.query.newOnly === "true";
       const page = req.query.page ? parseInt(req.query.page as string, 10) : 1;
       const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 10;
 
-      const result = await ownerService.getAllOwners({ search, status, page, limit });
+      const result = await ownerService.getAllOwners({ search, status, newOnly, page, limit });
       apiSuccess(res, result);
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async getAccessSummary(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const summary = await ownerService.getAccessSummary();
+      apiSuccess(res, { summary });
     } catch (err: unknown) {
       next(err);
     }
@@ -85,11 +95,36 @@ export class OwnerController {
     }
   }
 
-  async getActivities(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async remove(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const id = req.params.id as string;
-      const activities = await ownerService.getOwnerActivities(id);
-      apiSuccess(res, { activities });
+      const result = await ownerService.deleteOwner(req.params.id as string, req.user!.userId);
+      apiSuccess(res, { owner: result }, "Owner moved to the recycle bin");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async getRecycleBin(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      apiSuccess(res, await ownerService.getRecycleBin());
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async restore(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await ownerService.restoreOwner(req.params.id as string, req.user!.userId);
+      apiSuccess(res, { owner: result }, "Owner restored");
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
+  async purge(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      await ownerService.purgeOwner(req.params.id as string, req.user!.userId);
+      apiSuccess(res, null, "Owner permanently deleted");
     } catch (err: unknown) {
       next(err);
     }

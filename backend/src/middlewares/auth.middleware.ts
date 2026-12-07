@@ -5,6 +5,7 @@ import { apiError } from "../utils/apiResponse.js";
 import { prisma } from "../config/prisma.js";
 import { AppRole } from "../types/user.types.js";
 import { StaffPermission, hasPermission } from "../utils/permissions.js";
+import { settingsService } from "../services/settings.service.js";
 import { getUserStaffMeta, resolveEffectiveRoleAndPerms } from "../utils/staffSchema.js";
 
 export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -62,6 +63,14 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       });
       if (!parentOwner || parentOwner.status !== OwnerStatus.APPROVED) {
         apiError(res, "Hall owner account is not active or approved.", 403);
+        return;
+      }
+    }
+
+    if (resolved.effectiveRole !== "SUPER_ADMIN") {
+      const policy = await settingsService.getSecurityPolicy();
+      if (policy.maintenanceMode) {
+        apiError(res, "The platform is under maintenance. Please try again shortly.", 503);
         return;
       }
     }

@@ -4,10 +4,9 @@ export interface SuperAdminOverview {
   role: "SUPER_ADMIN";
   totalHalls: number;
   approvedHalls: number;
-  pendingHalls: number;
   totalOwners: number;
   approvedOwners: number;
-  pendingOwners: number;
+  blockedOwners: number;
   totalBookings: number;
   confirmedBookings: number;
   holdBookings: number;

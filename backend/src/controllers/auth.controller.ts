@@ -3,12 +3,25 @@ import { authService } from "../services/auth.service.js";
 import { apiSuccess, apiError } from "../utils/apiResponse.js";
 import { setAuthCookies, clearAuthCookies } from "../utils/cookies.js";
 
+function statusForAuthError(err: unknown): number | null {
+  const msg = err instanceof Error ? err.message : "";
+  if (/invalid email or password/i.test(msg)) return 401;
+  if (/already exists/i.test(msg)) return 409;
+  if (/blocked|rejected|pending|deactivated|inactive|missing an assigned/i.test(msg)) return 403;
+  return null;
+}
+
 export class AuthController {
   async register(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await authService.register(req.body);
       apiSuccess(res, result, result.message, 201);
     } catch (err: unknown) {
+      const code = statusForAuthError(err);
+      if (code) {
+        apiError(res, (err as Error).message, code);
+        return;
+      }
       next(err);
     }
   }
@@ -28,6 +41,11 @@ export class AuthController {
         "Logged in successfully"
       );
     } catch (err: unknown) {
+      const code = statusForAuthError(err);
+      if (code) {
+        apiError(res, (err as Error).message, code);
+        return;
+      }
       next(err);
     }
   }
@@ -44,6 +62,21 @@ export class AuthController {
       setAuthCookies(res, result.accessToken, result.refreshToken);
 
       apiSuccess(res, { token: result.accessToken }, "Session refreshed");
+    } catch (err: unknown) {
+      // Any refresh failure (expired, revoked, blocked owner) means: log in again.
+      apiError(res, err instanceof Error ? err.message : "Session expired", 401);
+    }
+  }
+
+  async changePassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user) {
+        apiError(res, "Authentication required", 401);
+        return;
+      }
+      await authService.changePassword(req.user.userId, req.body.currentPassword, req.body.newPassword);
+      clearAuthCookies(res);
+      apiSuccess(res, null, "Password changed. Please sign in again.");
     } catch (err: unknown) {
       next(err);
     }

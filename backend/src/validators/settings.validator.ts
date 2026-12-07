@@ -16,7 +16,5 @@ export const updateSystemSettingsSchema = z.object({
     .optional()
     .default(""),
   maintenanceMode: z.boolean().optional(),
-  instantHallApproval: z.boolean().optional(),
   minPasswordLength: z.coerce.number().int().min(6).max(24).optional(),
-  sessionTimeoutDays: z.coerce.number().int().min(1).max(90).optional(),
 });

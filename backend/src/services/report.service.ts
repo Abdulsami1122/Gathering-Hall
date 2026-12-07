@@ -10,7 +10,7 @@ import {
   karachiStartOfDay,
 } from "../utils/karachiDate.js";
 import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
-import { getStaffUserIds } from "../utils/staffSchema.js";
+import { getHiddenOwnerIds } from "../utils/staffSchema.js";
 import { refundService } from "./refund.service.js";
 
 export class ReportService {
@@ -28,36 +28,36 @@ export class ReportService {
       : undefined;
 
     if (user.role === Role.SUPER_ADMIN) {
-      const staffIds = await getStaffUserIds();
+      const staffIds = await getHiddenOwnerIds();
       const nonStaffOwnerFilter = staffIds.length > 0 ? { id: { notIn: staffIds } } : {};
+      // halls/bookings of owners in the recycle bin are left out of the platform totals
+      const liveHallWhere = staffIds.length > 0 ? { ownerId: { notIn: staffIds } } : {};
       // SUPER ADMIN GLOBAL OVERVIEW
       const [
         totalHalls,
         approvedHalls,
-        pendingHalls,
         totalOwners,
         approvedOwners,
-        pendingOwners,
+        blockedOwners,
         totalBookings,
         confirmedBookings,
         holdBookings,
         bookingsThisMonth,
       ] = await Promise.all([
-        prisma.hall.count(),
-        prisma.hall.count({ where: { status: "APPROVED" } }),
-        prisma.hall.count({ where: { status: "PENDING" } }),
+        prisma.hall.count({ where: liveHallWhere }),
+        prisma.hall.count({ where: { status: "APPROVED", ...liveHallWhere } }),
         prisma.user.count({ where: { role: Role.HALL_OWNER, ...nonStaffOwnerFilter } }),
         prisma.user.count({ where: { role: Role.HALL_OWNER, status: OwnerStatus.APPROVED, ...nonStaffOwnerFilter } }),
-        prisma.user.count({ where: { role: Role.HALL_OWNER, status: OwnerStatus.PENDING, ...nonStaffOwnerFilter } }),
-        prisma.booking.count({ where: { isDeleted: false } }),
-        prisma.booking.count({ where: { status: BookingStatus.CONFIRMED, isDeleted: false } }),
-        prisma.booking.count({ where: { status: BookingStatus.HOLD, isDeleted: false } }),
-        prisma.booking.count({ where: { eventDate: { startsWith: currentMonthPrefix }, isDeleted: false } }),
+        prisma.user.count({ where: { role: Role.HALL_OWNER, status: OwnerStatus.BLOCKED, ...nonStaffOwnerFilter } }),
+        prisma.booking.count({ where: { isDeleted: false, hall: liveHallWhere } }),
+        prisma.booking.count({ where: { status: BookingStatus.CONFIRMED, isDeleted: false, hall: liveHallWhere } }),
+        prisma.booking.count({ where: { status: BookingStatus.HOLD, isDeleted: false, hall: liveHallWhere } }),
+        prisma.booking.count({ where: { eventDate: { startsWith: currentMonthPrefix }, isDeleted: false, hall: liveHallWhere } }),
       ]);
 
       // Financials
       const allConfirmedBookings = await prisma.booking.findMany({
-        where: { status: BookingStatus.CONFIRMED, isDeleted: false },
+        where: { status: BookingStatus.CONFIRMED, isDeleted: false, hall: liveHallWhere },
         select: {
           totalAmount: true,
           advanceAmount: true,
@@ -90,7 +90,7 @@ export class ReportService {
 
       // Recent 5 bookings
       const recentBookings = await prisma.booking.findMany({
-        where: { isDeleted: false },
+        where: { isDeleted: false, hall: liveHallWhere },
         take: 5,
         orderBy: { createdAt: "desc" },
         include: {
@@ -110,10 +110,9 @@ export class ReportService {
         role: Role.SUPER_ADMIN,
         totalHalls,
         approvedHalls,
-        pendingHalls,
         totalOwners,
         approvedOwners,
-        pendingOwners,
+        blockedOwners,
         totalBookings,
         confirmedBookings,
         holdBookings,

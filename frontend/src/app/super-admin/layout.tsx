@@ -17,17 +17,20 @@ import {
   Bell,
   ChevronRight,
   Plus,
+  UserCheck,
 } from "lucide-react";
 
 const NAV_ITEMS = [
   { name: "Overview", href: "/super-admin", icon: LayoutDashboard },
   { name: "Hall Owners", href: "/super-admin/owners", icon: Users },
+  { name: "Owner Access", href: "/super-admin/access", icon: UserCheck },
   { name: "System Settings", href: "/super-admin/settings", icon: Settings },
 ];
 
 const MOBILE_BOTTOM_NAV = [
   { name: "Overview", href: "/super-admin", icon: LayoutDashboard },
   { name: "Owners", href: "/super-admin/owners", icon: Users },
+  { name: "Access", href: "/super-admin/access", icon: UserCheck },
   { name: "Settings", href: "/super-admin/settings", icon: Settings },
 ];
 
@@ -252,6 +255,9 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
             >
               <Menu className="h-5 w-5" />
             </button>
+            <span className="lg:hidden text-sm font-extrabold text-[#1f2421] tracking-tight truncate">
+              Chamkani Admin
+            </span>
           </div>
 
           {/* Right Header Controls */}
@@ -348,12 +354,12 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
         </div>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 lg:px-6 lg:py-3 pb-24 lg:pb-4 bg-[#f5f0e8]">
+        <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 lg:px-6 lg:py-3 pb-28 lg:pb-4 bg-[#f5f0e8]">
           {children}
         </main>
 
         {/* Mobile Bottom Navigation Dock */}
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#faf7f2]/95 backdrop-blur-md border-t border-[#e5ded4] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 py-1.5 flex items-center justify-around">
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#faf7f2]/95 backdrop-blur-md border-t border-[#e5ded4] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around">
           {MOBILE_BOTTOM_NAV.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;

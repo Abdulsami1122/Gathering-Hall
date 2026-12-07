@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   Ban,
   AlertCircle,
-  Eye,
+  Trash2,
   Edit2,
   KeyRound,
   Phone,
@@ -18,7 +18,6 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Activity,
   HelpCircle,
   MessageSquare,
 } from "lucide-react";
@@ -33,7 +32,7 @@ export default function SuperAdminOwnersPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editOwner, setEditOwner] = useState<Owner | null>(null);
   const [resetPassOwner, setResetPassOwner] = useState<Owner | null>(null);
-  const [viewDetailsOwner, setViewDetailsOwner] = useState<Owner | null>(null);
+  const [deleteOwner, setDeleteOwner] = useState<Owner | null>(null);
   const [supportOwner, setSupportOwner] = useState<Owner | null>(null);
 
   // Forms state
@@ -79,21 +78,31 @@ export default function SuperAdminOwnersPage() {
     },
   });
 
-  // Owner activities query for details modal
-  const { data: activitiesData, isLoading: activitiesLoading } = useQuery({
-    queryKey: ["owner-activities", viewDetailsOwner?.id],
-    queryFn: () => (viewDetailsOwner ? ownerApi.getActivities(viewDetailsOwner.id) : null),
-    enabled: !!viewDetailsOwner,
-  });
-
   // Status mutation (Activate / Deactivate)
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: "APPROVED" | "REJECTED" | "BLOCKED" | "PENDING" }) =>
+    mutationFn: ({ id, status }: { id: string; status: "APPROVED" | "BLOCKED" }) =>
       ownerApi.updateStatus(id, status),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-owners"] });
       queryClient.invalidateQueries({ queryKey: ["admin-recent-owners"] });
       queryClient.invalidateQueries({ queryKey: ["super-admin-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-access-summary"] });
+      queryClient.invalidateQueries({ queryKey: ["owner-access-list"] });
+    },
+  });
+
+  // Delete owner (moves to the recycle bin)
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => ownerApi.remove(id),
+    onSuccess: () => {
+      ["admin-owners", "admin-recent-owners", "super-admin-overview", "owner-access-summary", "owner-access-list", "owner-recycle-bin"].forEach(
+        (key) => queryClient.invalidateQueries({ queryKey: [key] })
+      );
+      setDeleteOwner(null);
+    },
+    onError: (err: any) => {
+      setFormError(err?.message || "Failed to delete owner.");
+      setDeleteOwner(null);
     },
   });
 
@@ -200,17 +209,17 @@ export default function SuperAdminOwnersPage() {
   };
 
   return (
-    <div className="space-y-5 select-none font-sans">
+    <div className="space-y-4 sm:space-y-5 max-w-7xl font-sans">
       {/* ============================================================== */}
       {/* 1. TOP TITLE HEADER (Matches Owner Bookings/Customers Styling) */}
       {/* ============================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal tracking-tight">
-            Hall Owners & Partner Directory
+            Hall Owners
           </h1>
           <p className="text-xs text-[#7a6f60] font-normal mt-0.5">
-            Create owner portals, manage login credentials, reset passwords, and control account access
+            Create owner accounts, edit details, reset passwords and block or unblock access.
           </p>
         </div>
 
@@ -230,7 +239,7 @@ export default function SuperAdminOwnersPage() {
       {/* 2. SEARCH & FILTER ROW (Directly on cream canvas)              */}
       {/* ============================================================== */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-        <div className="relative w-full sm:w-72 md:w-80">
+        <div className="relative w-full md:w-80">
           <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#7a7368]" />
           <input
             type="text"
@@ -249,8 +258,7 @@ export default function SuperAdminOwnersPage() {
           {[
             { label: "ALL", value: "ALL" },
             { label: "ACTIVE", value: "APPROVED" },
-            { label: "DEACTIVATED", value: "BLOCKED" },
-            { label: "PENDING", value: "PENDING" },
+            { label: "BLOCKED", value: "BLOCKED" },
           ].map((st) => (
             <button
               key={st.value}
@@ -274,8 +282,8 @@ export default function SuperAdminOwnersPage() {
       {/* 3. OWNERS TABLE CARD (Matches Owner Editorial Table Design)    */}
       {/* ============================================================== */}
       <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs">
-        {/* Mobile View (< md) */}
-        <div className="md:hidden divide-y divide-[#e5ded4]">
+        {/* Mobile & tablet cards (< lg) */}
+        <div className="lg:hidden divide-y divide-[#e5ded4]">
           {isLoading ? (
             <div className="py-12 flex justify-center">
               <div className="h-7 w-7 animate-spin rounded-full border-3 border-[#1e382b] border-t-transparent" />
@@ -283,7 +291,6 @@ export default function SuperAdminOwnersPage() {
           ) : data?.owners && data.owners.length > 0 ? (
             data.owners.map((owner) => {
               const isActive = owner.status === "APPROVED";
-              const isBlocked = owner.status === "BLOCKED";
 
               return (
                 <div key={owner.id} className="p-4 space-y-3">
@@ -302,17 +309,15 @@ export default function SuperAdminOwnersPage() {
                       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold shrink-0 ${
                         isActive
                           ? "border-[#cce5d6] bg-[#eaf5ef] text-[#1e382b]"
-                          : isBlocked
-                          ? "border-rose-200 bg-rose-50 text-rose-800"
-                          : "border-[#f4dfb6] bg-[#fef8ed] text-[#8a5d12]"
+                          : "border-rose-200 bg-rose-50 text-rose-800"
                       }`}
                     >
                       <span
                         className={`h-1.5 w-1.5 rounded-full ${
-                          isActive ? "bg-[#1b5e20]" : isBlocked ? "bg-rose-600" : "bg-[#c28e36]"
+                          isActive ? "bg-[#1b5e20]" : "bg-rose-600"
                         }`}
                       />
-                      {isActive ? "Active" : isBlocked ? "Deactivated" : "Pending"}
+                      {isActive ? "Active" : "Blocked"}
                     </span>
                   </div>
 
@@ -349,10 +354,11 @@ export default function SuperAdminOwnersPage() {
                     </button>
 
                     <button
-                      onClick={() => setViewDetailsOwner(owner)}
-                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#ebe3d7] text-xs font-semibold text-[#1f2421] transition cursor-pointer"
+                      onClick={() => setDeleteOwner(owner)}
+                      aria-label="Delete owner"
+                      className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#d6cec3] bg-white hover:bg-rose-50 hover:border-rose-200 text-xs font-semibold text-rose-700 transition cursor-pointer"
                     >
-                      <Eye className="h-3.5 w-3.5 text-[#7a6f60]" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
 
                     {isActive ? (
@@ -369,7 +375,7 @@ export default function SuperAdminOwnersPage() {
                         className="inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg border border-[#cce5d6] bg-[#eaf5ef] hover:bg-[#d6ede0] text-xs font-semibold text-[#1e382b] transition cursor-pointer"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Activate</span>
+                        <span>Unblock</span>
                       </button>
                     )}
                   </div>
@@ -384,7 +390,7 @@ export default function SuperAdminOwnersPage() {
         </div>
 
         {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left text-xs text-[#1f2421]">
             <thead className="bg-[#faf7f2] text-[11px] font-bold uppercase tracking-wider text-[#7a6f60] border-b border-[#e5ded4] select-none">
               <tr>
@@ -408,8 +414,7 @@ export default function SuperAdminOwnersPage() {
               ) : data?.owners && data.owners.length > 0 ? (
                 data.owners.map((owner) => {
                   const isActive = owner.status === "APPROVED";
-                  const isBlocked = owner.status === "BLOCKED";
-
+    
                   return (
                     <tr key={owner.id} className="hover:bg-[#ebe3d7]/20 transition">
                       {/* Owner Credentials */}
@@ -471,17 +476,15 @@ export default function SuperAdminOwnersPage() {
                           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                             isActive
                               ? "border-[#cce5d6] bg-[#eaf5ef] text-[#1e382b]"
-                              : isBlocked
-                              ? "border-rose-200 bg-rose-50 text-rose-800"
-                              : "border-[#f4dfb6] bg-[#fef8ed] text-[#8a5d12]"
+                              : "border-rose-200 bg-rose-50 text-rose-800"
                           }`}
                         >
                           <span
                             className={`h-1.5 w-1.5 rounded-full ${
-                              isActive ? "bg-[#1b5e20]" : isBlocked ? "bg-rose-600" : "bg-[#c28e36]"
+                              isActive ? "bg-[#1b5e20]" : "bg-rose-600"
                             }`}
                           />
-                          {isActive ? "Active" : isBlocked ? "Deactivated" : "Pending"}
+                          {isActive ? "Active" : "Blocked"}
                         </span>
                       </td>
 
@@ -527,30 +530,31 @@ export default function SuperAdminOwnersPage() {
                           </button>
 
                           <button
-                            onClick={() => setViewDetailsOwner(owner)}
-                            title="Monitor Account Activities"
-                            className="p-1.5 rounded-md border border-[#d6cec3] bg-white text-[#7a6f60] hover:bg-[#ebe3d7] hover:text-[#1f2421] transition cursor-pointer"
+                            onClick={() => setDeleteOwner(owner)}
+                            title="Delete owner"
+                            aria-label="Delete owner"
+                            className="p-1.5 rounded-md border border-[#d6cec3] bg-white text-rose-600 hover:bg-rose-50 hover:border-rose-200 transition cursor-pointer"
                           >
-                            <Eye className="h-3.5 w-3.5" />
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
 
                           {isActive ? (
                             <button
                               onClick={() => statusMutation.mutate({ id: owner.id, status: "BLOCKED" })}
-                              title="Deactivate Account"
+                              title="Block owner"
                               className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
                             >
                               <Ban className="h-3.5 w-3.5" />
-                              <span>Deactivate</span>
+                              <span>Block</span>
                             </button>
                           ) : (
                             <button
                               onClick={() => statusMutation.mutate({ id: owner.id, status: "APPROVED" })}
-                              title="Activate Account"
+                              title="Unblock owner"
                               className="inline-flex items-center gap-1 rounded-md border border-[#cce5d6] bg-[#eaf5ef] px-2.5 py-1 text-xs font-semibold text-[#1e382b] hover:bg-[#d6ede0] transition cursor-pointer"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>Activate</span>
+                              <span>Unblock</span>
                             </button>
                           )}
                         </div>
@@ -833,69 +837,34 @@ export default function SuperAdminOwnersPage() {
         </form>
       </Modal>
 
-      {/* 4. Owner Activities & Account Monitoring Modal */}
-      <Modal
-        isOpen={!!viewDetailsOwner}
-        onClose={() => setViewDetailsOwner(null)}
-        maxWidth="max-w-xl"
-        title={`Account Activity: ${viewDetailsOwner?.name || ""}`}
-      >
-        {viewDetailsOwner && (
-          <div className="space-y-4 font-sans">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl bg-[#faf7f2] border border-[#e5ded4] p-3">
-                <span className="text-[10px] font-bold text-[#7a6f60] uppercase tracking-wider">Account Status</span>
-                <p className="font-bold text-sm text-[#1f2421] mt-0.5">{viewDetailsOwner.status}</p>
-              </div>
-              <div className="rounded-xl bg-[#faf7f2] border border-[#e5ded4] p-3">
-                <span className="text-[10px] font-bold text-[#7a6f60] uppercase tracking-wider">Registration Date</span>
-                <p className="font-bold text-sm text-[#1f2421] mt-0.5 font-mono">
-                  {new Date(viewDetailsOwner.createdAt).toLocaleDateString()}
-                </p>
-              </div>
+      {/* 4. Delete owner (to recycle bin) */}
+      <Modal isOpen={!!deleteOwner} onClose={() => setDeleteOwner(null)} maxWidth="max-w-sm">
+        {deleteOwner && (
+          <div className="space-y-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-rose-200 bg-rose-50 text-rose-600">
+              <Trash2 className="h-5 w-5" />
             </div>
-
-            <div className="border-t border-[#e5ded4] pt-3">
-              <div className="flex items-center gap-2 mb-2">
-                <Activity className="h-4 w-4 text-[#1e382b]" />
-                <h4 className="font-bold text-xs uppercase tracking-wider text-[#7a6f60]">
-                  Account Audit Trail & Activity
-                </h4>
-              </div>
-
-              {activitiesLoading ? (
-                <div className="py-6 text-center text-xs text-[#7a6f60]">Loading activity trail...</div>
-              ) : activitiesData?.activities && activitiesData.activities.length > 0 ? (
-                <div className="max-h-56 overflow-y-auto divide-y divide-[#e5ded4] border border-[#e5ded4] rounded-xl bg-white">
-                  {activitiesData.activities.map((act: any) => (
-                    <div key={act.id} className="p-2.5 text-xs hover:bg-[#faf7f2]">
-                      <div className="flex items-center justify-between font-bold text-[#1f2421]">
-                        <span>{act.action}</span>
-                        <span className="text-[10px] text-[#7a6f60] font-mono">
-                          {new Date(act.createdAt).toLocaleString()}
-                        </span>
-                      </div>
-                      {act.details && (
-                        <p className="text-[11px] text-[#7a6f60] font-mono mt-0.5 truncate">
-                          {typeof act.details === "string" ? act.details : JSON.stringify(act.details)}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-[#7a6f60] py-4 text-center border border-dashed border-[#d6cec3] rounded-xl bg-white/60">
-                  No recent security audit logs for this account.
-                </p>
-              )}
+            <div>
+              <h3 className="text-base font-semibold text-[#1f2421]">Delete {deleteOwner.name}?</h3>
+              <p className="mt-1 text-sm text-[#7a6f60]">
+                They will be signed out and moved to the Recycle Bin in Settings. Nothing is erased — you can restore them at any time.
+              </p>
             </div>
-
-            <div className="flex justify-end border-t border-[#e5ded4] pt-3">
+            <div className="flex gap-2 pt-1">
               <button
-                onClick={() => setViewDetailsOwner(null)}
-                className="rounded-lg border border-[#d6cec3] bg-white px-4 py-2 text-xs font-semibold text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
+                type="button"
+                onClick={() => setDeleteOwner(null)}
+                className="flex-1 rounded-lg border border-[#d6cec3] bg-white px-4 py-2.5 text-sm font-semibold text-[#1f2421] hover:bg-[#f3eee6] cursor-pointer"
               >
-                Close
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={() => deleteMutation.mutate(deleteOwner.id)}
+                className="flex-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
+              >
+                {deleteMutation.isPending ? "Deleting…" : "Delete owner"}
               </button>
             </div>
           </div>

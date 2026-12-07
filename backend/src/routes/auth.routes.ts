@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authController } from "../controllers/auth.controller.js";
 import { authenticate } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
-import { registerSchema, loginSchema } from "../validators/auth.validator.js";
+import { registerSchema, loginSchema, changePasswordSchema } from "../validators/auth.validator.js";
 
 const router = Router();
 
@@ -19,6 +19,10 @@ router.post("/logout", (req, res, next) => authController.logout(req, res, next)
 router.get("/me", authenticate, (req, res, next) => authController.getMe(req, res, next));
 router.put("/profile", authenticate, (req, res, next) =>
   authController.updateProfile(req, res, next)
+);
+
+router.put("/password", authenticate, validate(changePasswordSchema), (req, res, next) =>
+  authController.changePassword(req, res, next)
 );
 
 export default router;

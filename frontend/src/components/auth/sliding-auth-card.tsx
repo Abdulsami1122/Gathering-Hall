@@ -38,6 +38,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
   const [keepSignedIn, setKeepSignedIn] = useState(true);
   const [showSignInPassword, setShowSignInPassword] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
+  const [signInNotice, setSignInNotice] = useState<string | null>(null);
   const [signInLoading, setSignInLoading] = useState(false);
 
   // Sign Up Form State
@@ -52,7 +53,6 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [signUpError, setSignUpError] = useState<string | null>(null);
   const [signUpLoading, setSignUpLoading] = useState(false);
-  const [signUpSuccess, setSignUpSuccess] = useState(false);
 
   // Forgot Password Modal State
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
@@ -99,6 +99,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setSignInError(null);
+    setSignInNotice(null);
     setSignInLoading(true);
 
     try {
@@ -106,10 +107,8 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
       if (user.role === "SUPER_ADMIN") {
         router.push("/super-admin");
       } else if (user.role === "HALL_OWNER") {
-        if (user.status === "PENDING") {
-          setSignInError("Your account is currently PENDING approval by the Super Admin.");
-        } else if (user.status === "REJECTED" || user.status === "BLOCKED") {
-          setSignInError(`Your account has been ${user.status.toLowerCase()}. Please contact system support.`);
+        if (user.status !== "APPROVED") {
+          setSignInError("Your account has been blocked. Please contact system support.");
         } else {
           router.push("/dashboard");
         }
@@ -150,7 +149,14 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
         phone: signUpForm.phone,
         password: signUpForm.password,
       });
-      setSignUpSuccess(true);
+      // Account is active immediately, but the owner signs in themselves:
+      // take them to the sign-in form with their email filled in.
+      setSignInEmail(signUpForm.email.trim());
+      setSignInPassword("");
+      setSignInError(null);
+      setSignInNotice("Account created successfully! Enter your email and password to sign in.");
+      setSignUpForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
+      setIsSignUp(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please check your information.";
       setSignUpError(msg);
@@ -407,6 +413,13 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
             Enter your credentials to access the management portal.
           </p>
 
+          {signInNotice && !signInError && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+              <span>{signInNotice}</span>
+            </div>
+          )}
+
           {signInError && (
             <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
               <AlertCircle className="h-4 w-4 shrink-0 text-red-600 mt-0.5" />
@@ -552,29 +565,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
         }`}
       >
         <div className="w-full max-w-[360px] sm:max-w-[380px] mx-auto">
-          {signUpSuccess ? (
-            <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-6 text-center animate-fadeIn shadow-sm">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#ebe3d7] text-[#1e382b]">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
-              <h3 className="mt-3 text-lg font-bold text-[#1f2421]">Application Submitted!</h3>
-              <p className="mt-2 text-xs sm:text-sm text-[#6c726d] leading-relaxed">
-                Your hall owner account has been registered with status{" "}
-                <strong className="font-semibold text-[#1e382b]">PENDING</strong>. A Super Admin will review and verify your details before granting dashboard access.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSignUpSuccess(false);
-                  setIsSignUp(false);
-                  setSignUpForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
-                }}
-                className="mt-4 w-full rounded-full bg-[#1e382b] hover:bg-[#162a20] py-2.5 text-xs sm:text-sm font-semibold text-white transition shadow cursor-pointer"
-              >
-                Return to Sign In
-              </button>
-            </div>
-          ) : (
+          {(
             <>
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-[#1f2421] mb-1">
                 Create account
