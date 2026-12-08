@@ -419,8 +419,18 @@ body[data-scroll-locked="true"] main {
     box-sizing: border-box !important;
   }
 
+  /* A zero page margin removes the browser's own header/footer (page title, date, URL,
+     page numbers). The white space is put back inside the document, on every printed page. */
   @page {
     size: A4 portrait;
-    margin: 10mm 12mm;
+    margin: 0;
+  }
+
+  .printable-area,
+  #printable-customer-ledger,
+  #printable-area {
+    padding: 12mm 14mm !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 }

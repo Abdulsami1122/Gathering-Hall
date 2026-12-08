@@ -2610,7 +2610,6 @@ export default function OwnerBookingsPage() {
                   <div>
                     <div className="border-b border-[#1f2421] pb-8 mb-2" />
                     <p className="font-bold text-[#1f2421]">Customer Acceptance</p>
-                    <p className="text-[10px] text-[#7a6f60]">Signed by: {selectedBooking.customerName}</p>
                   </div>
                 </div>
                 <p className="text-[9px] text-[#7a6f60] text-center mt-6">

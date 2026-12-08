@@ -2068,7 +2068,6 @@ export default function AvailabilityCalendarPage() {
                   <div>
                     <div className="border-b border-[#1f2421] pb-8 mb-2" />
                     <p className="font-bold text-[#1f2421]">Customer Acceptance</p>
-                    <p className="text-[10px] text-[#7a7368]">Signed by: {fullBookingData?.customerName || viewBookingEvent.customerName || "Customer"}</p>
                   </div>
                 </div>
                 <p className="text-[9px] text-[#7a7368] text-center mt-6">
