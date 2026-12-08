@@ -43,10 +43,10 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
   const [showSignInPassword, setShowSignInPassword] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
   const [signInNotice, setSignInNotice] = useState<string | null>(null);
-  // 7-day free trial: always offered under "Sign in", except right after an account was just
-  // created (while the "Account created" message shows). Reopening the page shows it again.
-  const [trialMode, setTrialMode] = useState(false);
-  const [trialUsed, setTrialUsed] = useState(false);
+  // 7-day free trial: every new account starts with it (from "Start 7-day free trial",
+  // "Create an account" or the mobile switch), and the trial button is always shown under "Sign in".
+  const [trialMode, setTrialMode] = useState(true);
+  const trialUsed = false;
   const [plansOpen, setPlansOpen] = useState(false);
   useEffect(() => {
     // Older versions hid the button forever on this device; forget that.
@@ -184,8 +184,6 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
       setSignInError(null);
       setSignInNotice("Account created successfully! Enter your email and password to sign in.");
       setSignUpForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
-      setTrialMode(false);
-      setTrialUsed(true); // hidden only for this visit, right after sign-up
       setIsSignUp(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please check your information.";
@@ -579,7 +577,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               <button
                 type="button"
                 onClick={() => {
-                  setTrialMode(false);
+                  setTrialMode(true);
                   setIsSignUp(true);
                   setSignInError(null);
                 }}
