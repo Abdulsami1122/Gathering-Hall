@@ -66,6 +66,8 @@ async function main() {
   let policyUserId: string | undefined;
   let binOwnerId: string | undefined;
   const paymentIds: string[] = [];
+  const planIds: string[] = [];
+  let trialUserId: string | undefined;
   try {
     console.log("\n[1] Owner registration is instant (no pending)");
     const reg = await call("POST", "/auth/register", {
@@ -330,9 +332,69 @@ async function main() {
     check("owner can still cancel a HOLD manually -> 200", cancelHold.status === 200, cancelHold);
     const reHold = await call("POST", "/bookings", { ...holdBody, customerName: "Next Customer" }, ownerTok);
     check("date is free again after the manual cancel -> 201", reHold.status === 201, reHold);
+
+    console.log("\n[12] Subscription plans (Super Admin managed, public list)");
+    const anonList = await call("GET", "/plans");
+    check("anyone can read the public plan list -> 200", anonList.status === 200 && Array.isArray(anonList.json?.data?.plans), anonList);
+    const anonCreate = await call("POST", "/plans", { name: "X", billingCycle: "MONTHLY", price: 1 });
+    check("anonymous cannot create plans -> 401", anonCreate.status === 401, anonCreate);
+    const ownerCreate = await call("POST", "/plans", { name: "Owner Plan", billingCycle: "MONTHLY", price: 1 }, ownerTok);
+    check("an owner cannot create plans -> 403", ownerCreate.status === 403, ownerCreate);
+    const badCycle = await call("POST", "/plans", { name: "Bad", billingCycle: "WEEKLY", price: 1 }, adminToken);
+    check("unknown billing cycle -> 400", badCycle.status === 400, badCycle);
+    const negPrice = await call("POST", "/plans", { name: "Neg", billingCycle: "YEARLY", price: -5 }, adminToken);
+    check("negative price -> 400", negPrice.status === 400, negPrice);
+
+    const pm = await call("POST", "/plans", { name: `Test Monthly ${stamp}`, billingCycle: "MONTHLY", price: 4999, features: ["Bookings", " ", "Reports"], isPopular: true }, adminToken);
+    const pmId = pm.json?.data?.plan?.id;
+    planIds.push(pmId);
+    check("create monthly plan -> 201", pm.status === 201 && pm.json?.data?.plan?.price === 4999, pm);
+    check("blank features are dropped", JSON.stringify(pm.json?.data?.plan?.features) === JSON.stringify(["Bookings", "Reports"]), pm.json?.data?.plan);
+    const py = await call("POST", "/plans", { name: `Test Yearly ${stamp}`, billingCycle: "YEARLY", price: 49999, isActive: false }, adminToken);
+    planIds.push(py.json?.data?.plan?.id);
+    const pub = (await call("GET", "/plans")).json?.data?.plans || [];
+    check("active plan is shown publicly", pub.some((p: any) => p.id === pmId), pub);
+    check("inactive plan is hidden publicly", !pub.some((p: any) => p.id === py.json?.data?.plan?.id), pub);
+    const all = (await call("GET", "/plans/all", undefined, adminToken)).json?.data?.plans || [];
+    check("super admin sees inactive plans too", all.some((p: any) => p.id === py.json?.data?.plan?.id), all);
+    const ownerAll = await call("GET", "/plans/all", undefined, ownerTok);
+    check("owner cannot see the admin plan list -> 403", ownerAll.status === 403, ownerAll);
+    const upd = await call("PUT", `/plans/${pmId}`, { price: 5999, name: `Test Monthly+ ${stamp}` }, adminToken);
+    check("update plan -> 200 and values change", upd.status === 200 && upd.json?.data?.plan?.price === 5999 && upd.json?.data?.plan?.billingCycle === "MONTHLY", upd);
+    const planDel = await call("DELETE", `/plans/${pmId}`, undefined, adminToken);
+    check("delete plan -> 200", planDel.status === 200, planDel);
+    const planDelAgain = await call("DELETE", `/plans/${pmId}`, undefined, adminToken);
+    check("deleting twice -> 404", planDelAgain.status === 404, planDelAgain);
+
+    console.log("\n[13] Plan WhatsApp/custom pricing + free-trial accounts");
+    const badWa = await call("POST", "/plans", { name: "Bad WA", billingCycle: "MONTHLY", price: 1, whatsappNumber: "call me" }, adminToken);
+    check("invalid WhatsApp number -> 400", badWa.status === 400, badWa);
+    const ent = await call("POST", "/plans", {
+      name: `Test Enterprise ${stamp}`, billingCycle: "MONTHLY", price: 0, isCustomPrice: true, showTrial: false,
+      tagline: "Unlimited users & locations", whatsappNumber: "+92 300 1234567", features: ["Custom Domain"],
+    }, adminToken);
+    const ep = ent.json?.data?.plan;
+    planIds.push(ep?.id);
+    check("plan stores WhatsApp, short line, custom price and trial switch", ent.status === 201 && ep?.whatsappNumber === "+92 300 1234567" && ep?.tagline === "Unlimited users & locations" && ep?.isCustomPrice === true && ep?.showTrial === false, ep);
+    const entUpd = await call("PUT", `/plans/${ep?.id}`, { whatsappNumber: "", showTrial: true }, adminToken);
+    check("WhatsApp can be cleared and trial switched on", entUpd.json?.data?.plan?.whatsappNumber === null && entUpd.json?.data?.plan?.showTrial === true, entUpd.json?.data?.plan);
+
+    const tEmail = `trial-${stamp}@example.test`;
+    const tReg = await call("POST", "/auth/register", { name: "Trial Owner", email: tEmail, phone: `0344${String(stamp).slice(-7)}`, password: "TrialPass123", trial: true });
+    trialUserId = tReg.json?.data?.user?.id;
+    const ends = tReg.json?.data?.user?.trialEndsAt ? new Date(tReg.json.data.user.trialEndsAt).getTime() : 0;
+    const days = (ends - Date.now()) / 86400000;
+    check("free-trial sign-up gets a trial end date ~7 days away", tReg.status === 201 && days > 6.9 && days <= 7.01, { days, body: tReg.json?.data?.user });
+    const tLogin = await call("POST", "/auth/login", { email: tEmail, password: "TrialPass123" });
+    check("login returns the trial end date", !!tLogin.json?.data?.user?.trialEndsAt, tLogin.json?.data?.user);
+    const tMe = await call("GET", "/auth/me", undefined, tLogin.json?.data?.token);
+    const meDays = (new Date(tMe.json?.data?.user?.trialEndsAt).getTime() - Date.now()) / 86400000;
+    check("trial date read back from the database is still ~7 days (no timezone shift)", meDays > 6.9 && meDays <= 7.01, { meDays });
+    const normalMe = await call("GET", "/auth/me", undefined, ownerTok);
+    check("a normal sign-up has no trial date", normalMe.json?.data?.user?.trialEndsAt === null, normalMe.json?.data?.user);
   } finally {
     console.log("\n[cleanup] removing throwaway users");
-    const ids = [admin.id, ownerId, policyUserId, binOwnerId].filter(Boolean) as string[];
+    const ids = [admin.id, ownerId, policyUserId, binOwnerId, trialUserId].filter(Boolean) as string[];
     await prisma.auditLog.deleteMany({
       where: { OR: [{ userId: { in: ids } }, { details: { path: ["ownerId"], equals: ownerId ?? "" } }] },
     });
@@ -340,6 +402,7 @@ async function main() {
     await prisma.booking.deleteMany({ where: { hall: { ownerId: { in: ids } } } });
     await prisma.customer.deleteMany({ where: { ownerId: { in: ids } } });
     await prisma.hall.deleteMany({ where: { ownerId: { in: ids } } });
+    if (planIds.length) await prisma.$executeRaw`DELETE FROM "subscription_plans" WHERE "id" = ANY(${planIds.filter(Boolean)}::text[])`;
     await prisma.refreshToken.deleteMany({ where: { userId: { in: ids } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.$disconnect();

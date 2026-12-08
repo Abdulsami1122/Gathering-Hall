@@ -11,6 +11,16 @@ import {
   resolveEffectiveRoleAndPerms,
 } from "../utils/staffSchema.js";
 
+/** Length of the free trial offered on the sign-in page. */
+export const TRIAL_DAYS = 7;
+
+async function getTrialEndsAt(userId: string): Promise<Date | null> {
+  const rows = await prisma.$queryRaw<{ trialEndsAt: Date | null }[]>`
+    SELECT "trialEndsAt" FROM "users" WHERE id = ${userId} LIMIT 1
+  `;
+  return rows[0]?.trialEndsAt ?? null;
+}
+
 export class AuthService {
   private async getHallContext(userId: string, isStaff: boolean, ownerId?: string | null) {
     const targetOwnerId = isStaff && ownerId ? ownerId : userId;
@@ -30,6 +40,7 @@ export class AuthService {
     email: string;
     phone: string;
     password: string;
+    trial?: boolean;
   }): Promise<{ user: UserDTO; message: string }> {
     await ensureStaffSchema();
     const existing = await prisma.user.findFirst({
@@ -60,6 +71,12 @@ export class AuthService {
       },
     });
 
+    let trialEndsAt: Date | null = null;
+    if (data.trial) {
+      trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+      await prisma.$executeRaw`UPDATE "users" SET "trialEndsAt" = (${trialEndsAt.toISOString()}::timestamptz AT TIME ZONE 'UTC') WHERE id = ${user.id}`;
+    }
+
     await prisma.auditLog.create({
       data: {
         userId: user.id,
@@ -81,6 +98,7 @@ export class AuthService {
       isActive: true,
       hallId: null,
       hallName: null,
+      trialEndsAt,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -199,6 +217,7 @@ export class AuthService {
       isActive: meta.isActive,
       hallId: hallCtx.hallId,
       hallName: hallCtx.hallName,
+      trialEndsAt: await getTrialEndsAt(user.id),
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -338,6 +357,7 @@ export class AuthService {
       isActive: meta.isActive,
       hallId: hallCtx.hallId,
       hallName: hallCtx.hallName,
+      trialEndsAt: await getTrialEndsAt(meta.id),
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
     };

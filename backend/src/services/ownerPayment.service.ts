@@ -34,7 +34,7 @@ export class OwnerPaymentService {
         "paidOn" DATE NOT NULL DEFAULT CURRENT_DATE,
         "note" TEXT,
         "createdBy" TEXT,
-        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT (NOW() AT TIME ZONE 'UTC')
       )
     `);
     await prisma.$executeRawUnsafe(
@@ -42,6 +42,10 @@ export class OwnerPaymentService {
     );
     await prisma.$executeRawUnsafe(
       `CREATE INDEX IF NOT EXISTS "owner_payments_paidOn_idx" ON "owner_payments"("paidOn")`
+    );
+    // The database runs in local time; store UTC like Prisma does
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "owner_payments" ALTER COLUMN "createdAt" SET DEFAULT (NOW() AT TIME ZONE 'UTC')`
     );
     this.tableReady = true;
   }

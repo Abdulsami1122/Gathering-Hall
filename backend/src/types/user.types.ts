@@ -17,6 +17,8 @@ export interface UserDTO {
   isActive?: boolean;
   hallId?: string | null;
   hallName?: string | null;
+  /** Set when the owner signed up through "Start 7-day free trial". */
+  trialEndsAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }

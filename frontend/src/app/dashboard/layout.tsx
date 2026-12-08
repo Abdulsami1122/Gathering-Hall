@@ -8,6 +8,7 @@ import { useAuth } from "@/context/auth-context";
 import { hallApi } from "@/services/api/hall.api";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { TrialBadge } from "@/components/plans/trial-badge";
 import { STAFF_PERMISSIONS, StaffPermission } from "@/lib/permissions";
 import {
   LayoutDashboard,
@@ -388,6 +389,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
           {/* Right Header Controls */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Free-trial owners: days left + plans */}
+            {user.role === "HALL_OWNER" && <TrialBadge trialEndsAt={user.trialEndsAt} />}
+
             {/* Functional Real-Time Notification Bell Dropdown */}
             <NotificationBell role={user.role === "STAFF" ? "STAFF" : "HALL_OWNER"} />
 

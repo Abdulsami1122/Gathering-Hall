@@ -7,12 +7,14 @@ import { authApi } from "@/services/api/auth.api";
 import { useAuth } from "@/context/auth-context";
 import { OwnerRecycleBin } from "@/components/super-admin/owner-recycle-bin";
 import { OwnerPaymentsPanel } from "@/components/super-admin/owner-payments-panel";
+import { PlansManager } from "@/components/super-admin/plans-manager";
 import { useSearchParams } from "next/navigation";
 import {
   Globe,
   Lock,
   Trash2,
   Wallet,
+  Layers,
   Phone,
   Mail,
   MessageSquare,
@@ -26,7 +28,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-type Section = "support" | "security" | "payments" | "recycle";
+type Section = "support" | "security" | "plans" | "payments" | "recycle";
 
 const inputCls =
   "w-full rounded-lg border border-[#d6cec3] bg-white py-2.5 text-sm text-[#1f2421] placeholder:text-[#a89f92] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/10 focus:outline-none transition";
@@ -89,7 +91,7 @@ export default function SuperAdminSettingsPage() {
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const [section, setSection] = useState<Section>(
-    tabParam === "payments" || tabParam === "security" || tabParam === "recycle" ? tabParam : "support"
+    tabParam === "payments" || tabParam === "security" || tabParam === "recycle" || tabParam === "plans" ? tabParam : "support"
   );
 
   // Platform + support + security policy form
@@ -179,6 +181,7 @@ export default function SuperAdminSettingsPage() {
   const sections: { id: Section; label: string; icon: React.ElementType }[] = [
     { id: "support", label: "Support", icon: Globe },
     { id: "security", label: "Security", icon: Lock },
+    { id: "plans", label: "Plans", icon: Layers },
     { id: "payments", label: "Payments", icon: Wallet },
     { id: "recycle", label: "Recycle Bin", icon: Trash2 },
   ];
@@ -205,7 +208,7 @@ export default function SuperAdminSettingsPage() {
       </div>
 
       {/* Section switcher */}
-      <div className="grid grid-cols-2 sm:grid-flow-col gap-1 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1 sm:inline-grid sm:w-auto">
+      <div className="grid grid-cols-3 sm:grid-flow-col gap-1 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1 sm:inline-grid sm:w-auto">
         {sections.map((s) => (
           <button
             key={s.id}
@@ -221,7 +224,9 @@ export default function SuperAdminSettingsPage() {
         ))}
       </div>
 
-      {section === "payments" ? (
+      {section === "plans" ? (
+        <PlansManager />
+      ) : section === "payments" ? (
         <OwnerPaymentsPanel />
       ) : section === "recycle" ? (
         <OwnerRecycleBin />

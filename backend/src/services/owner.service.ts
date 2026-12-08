@@ -173,6 +173,12 @@ export class OwnerService {
 
     // Booking count + last login for each owner
     const lastLogins = await this.getLastLoginMap(owners.map((o) => o.id));
+    const trialRows = owners.length
+      ? await prisma.$queryRaw<{ id: string; trialEndsAt: Date | null }[]>`
+          SELECT id, "trialEndsAt" FROM "users" WHERE id = ANY(${owners.map((o) => o.id)}::text[])
+        `
+      : [];
+    const trialMap = new Map(trialRows.map((r) => [r.id, r.trialEndsAt]));
     const ownersWithStats = await Promise.all(
       owners.map(async (o) => {
         const totalBookings = await prisma.booking.count({
@@ -186,6 +192,7 @@ export class OwnerService {
           lastLoginAt,
           isNew: Date.now() - o.createdAt.getTime() < NEW_SIGNUP_WINDOW_MS,
           isRecentlyActive: !!lastLoginAt && Date.now() - lastLoginAt.getTime() < ACTIVE_WINDOW_MS,
+          trialEndsAt: trialMap.get(o.id) ?? null,
         };
       })
     );
@@ -410,7 +417,7 @@ export class OwnerService {
 
     await prisma.$executeRaw`
       UPDATE "users"
-      SET "deletedAt" = NOW(), "deletedPrevStatus" = ${owner.status}, "status" = ${OwnerStatus.BLOCKED}::"OwnerStatus", "updatedAt" = NOW()
+      SET "deletedAt" = (NOW() AT TIME ZONE 'UTC'), "deletedPrevStatus" = ${owner.status}, "status" = ${OwnerStatus.BLOCKED}::"OwnerStatus", "updatedAt" = (NOW() AT TIME ZONE 'UTC')
       WHERE id = ${id}
     `;
     await prisma.refreshToken.deleteMany({ where: { userId: id } });
@@ -471,7 +478,7 @@ export class OwnerService {
 
     await prisma.$executeRaw`
       UPDATE "users"
-      SET "deletedAt" = NULL, "deletedPrevStatus" = NULL, "status" = ${prev}::"OwnerStatus", "updatedAt" = NOW()
+      SET "deletedAt" = NULL, "deletedPrevStatus" = NULL, "status" = ${prev}::"OwnerStatus", "updatedAt" = (NOW() AT TIME ZONE 'UTC')
       WHERE id = ${id}
     `;
     await prisma.auditLog.create({

@@ -37,6 +37,7 @@ export async function ensureStaffSchema(): Promise<void> {
     await prisma.$executeRawUnsafe(`
       ALTER TABLE "users"
       ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "trialEndsAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "deletedPrevStatus" TEXT
     `);
 

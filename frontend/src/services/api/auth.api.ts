@@ -13,11 +13,12 @@ export interface User {
   isActive?: boolean;
   hallId?: string | null;
   hallName?: string | null;
+  trialEndsAt?: string | null;
   createdAt: string;
 }
 
 export const authApi = {
-  async register(data: { name: string; email: string; phone: string; password: string }) {
+  async register(data: { name: string; email: string; phone: string; password: string; trial?: boolean }) {
     return api.post<{ user: User; message: string }>("/auth/register", data);
   },
 

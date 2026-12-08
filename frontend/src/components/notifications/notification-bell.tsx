@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { reportApi } from "@/services/api/report.api";
 import { bookingApi } from "@/services/api/booking.api";
+import { ownerApi, Owner } from "@/services/api/owner.api";
 import { useAuth } from "@/context/auth-context";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import {
@@ -21,6 +22,7 @@ import {
   RotateCcw,
   ArrowLeft,
   Sparkles,
+  UserPlus,
 } from "lucide-react";
 
 export interface NotificationItem {
@@ -117,6 +119,18 @@ export function NotificationBell({ role }: NotificationBellProps) {
     staleTime: 30000,
   });
 
+  // Super Admin: owners who signed up in the last 7 days (checked every 30 seconds)
+  const { data: newSignups = [] } = useQuery<Owner[]>({
+    queryKey: ["sa-new-signups-notifications"],
+    queryFn: async () => {
+      const res = await ownerApi.getAll({ newOnly: true, limit: 10 });
+      return ((res as any)?.owners || []) as Owner[];
+    },
+    enabled: role === "SUPER_ADMIN",
+    refetchInterval: 30000,
+    staleTime: 15000,
+  });
+
   // Synthesize notifications from live data
   const allNotifications: NotificationItem[] = [];
 
@@ -165,6 +179,21 @@ export function NotificationBell({ role }: NotificationBellProps) {
     });
   } else {
     // SUPER_ADMIN Notifications: Hall Owner & System Administration
+    newSignups.forEach((o) => {
+      const mins = Math.max(0, Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 60000));
+      const ago =
+        mins < 1 ? "Just now" : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.floor(mins / 60)} hr ago` : `${Math.floor(mins / 1440)} day(s) ago`;
+      allNotifications.push({
+        id: `sa-signup-${o.id}`,
+        title: o.trialEndsAt ? "New free-trial sign-up" : "New owner signed up",
+        message: `${o.name} (${o.email}) created an account${o.trialEndsAt ? " with the 7-day free trial" : ""}.`,
+        time: ago,
+        type: "info",
+        link: "/super-admin/access",
+        icon: UserPlus,
+      });
+    });
+
     if (overviewData?.blockedOwners > 0) {
       allNotifications.push({
         id: `sa-blocked-owners-${overviewData.blockedOwners}`,
