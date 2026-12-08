@@ -26,6 +26,7 @@ import {
   KeyRound,
   Wrench,
   ShieldCheck,
+  Send,
 } from "lucide-react";
 
 type Section = "support" | "security" | "plans" | "payments" | "recycle";
@@ -158,6 +159,15 @@ export default function SuperAdminSettingsPage() {
     },
   });
 
+  const [mailMsg, setMailMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const testMailMutation = useMutation({
+    mutationFn: () => settingsApi.sendTestEmail(),
+    onSuccess: (res: any) =>
+      setMailMsg({ type: "success", text: `Test email sent to ${res?.to || "your admin address"}. Check the inbox (and Spam).` }),
+    onError: (err: unknown) =>
+      setMailMsg({ type: "error", text: err instanceof Error ? err.message : "Could not send the test email." }),
+  });
+
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     setMsg(null);
@@ -282,6 +292,31 @@ export default function SuperAdminSettingsPage() {
         </form>
       ) : (
         <div className="space-y-5">
+          {/* Email notifications */}
+          <Card
+            title="Email notifications"
+            description="Sent automatically from your Gmail: welcome + free-trial start, 'trial ends tomorrow', 'trial ended', and a 'new owner signed up' alert to you."
+          >
+            {mailMsg && <Banner type={mailMsg.type} text={mailMsg.text} />}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-[#7a6f60]">
+                Email settings live in the backend <code className="rounded bg-[#f3eee6] px-1">.env.local</code> file (SMTP_*). Send a test to check they work.
+              </p>
+              <button
+                type="button"
+                disabled={testMailMutation.isPending}
+                onClick={() => {
+                  setMailMsg(null);
+                  testMailMutation.mutate();
+                }}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#d6cec3] bg-white hover:bg-[#faf7f2] px-4 py-2.5 text-sm font-semibold text-[#1f2421] cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                <Send className="h-4 w-4" />
+                {testMailMutation.isPending ? "Sending…" : "Send test email"}
+              </button>
+            </div>
+          </Card>
+
           {/* Change own password */}
           <form onSubmit={handlePasswordSubmit}>
             <Card title="Change your password" description="You'll be signed out on every device after changing it.">

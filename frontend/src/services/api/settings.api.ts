@@ -32,6 +32,10 @@ export const settingsApi = {
     return api.get<{ settings: SystemSettings }>("/settings/system");
   },
 
+  async sendTestEmail() {
+    return api.post<{ to: string }>("/settings/test-email");
+  },
+
   async updateSystemSettings(payload: Partial<SystemSettings>) {
     return api.put<{ settings: SystemSettings; message?: string }>("/settings/system", payload);
   },

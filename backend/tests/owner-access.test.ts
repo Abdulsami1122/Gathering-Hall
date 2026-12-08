@@ -387,6 +387,10 @@ async function main() {
     check("free-trial sign-up gets a trial end date ~7 days away", tReg.status === 201 && days > 6.9 && days <= 7.01, { days, body: tReg.json?.data?.user });
     const tLogin = await call("POST", "/auth/login", { email: tEmail, password: "TrialPass123" });
     check("login returns the trial end date", !!tLogin.json?.data?.user?.trialEndsAt, tLogin.json?.data?.user);
+    await new Promise((r) => setTimeout(r, 1500)); // sign-up emails are sent in the background
+    const mailed = async (tpl: string) => prisma.auditLog.count({ where: { userId: trialUserId, action: "EMAIL_SENT", details: { path: ["template"], equals: tpl } } });
+    check("welcome / trial-started email sent to the new owner", (await mailed("TRIAL_WELCOME")) === 1);
+    check("new-owner alert email sent to the Super Admin", (await mailed("ADMIN_NEW_SIGNUP")) === 1);
     const tMe = await call("GET", "/auth/me", undefined, tLogin.json?.data?.token);
     const meDays = (new Date(tMe.json?.data?.user?.trialEndsAt).getTime() - Date.now()) / 86400000;
     check("trial date read back from the database is still ~7 days (no timezone shift)", meDays > 6.9 && meDays <= 7.01, { meDays });

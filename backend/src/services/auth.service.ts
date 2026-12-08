@@ -4,6 +4,7 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/
 import { Role, OwnerStatus } from "@prisma/client";
 import { UserDTO, AuthPayload } from "../types/user.types.js";
 import { settingsService } from "./settings.service.js";
+import { sendSignupEmails } from "./trialEmail.service.js";
 import { ALL_STAFF_PERMISSIONS } from "../utils/permissions.js";
 import {
   ensureStaffSchema,
@@ -76,6 +77,16 @@ export class AuthService {
       trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
       await prisma.$executeRaw`UPDATE "users" SET "trialEndsAt" = (${trialEndsAt.toISOString()}::timestamptz AT TIME ZONE 'UTC') WHERE id = ${user.id}`;
     }
+
+    // Welcome email to the owner + "new owner" alert to the Super Admin (in the background)
+    sendSignupEmails({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      createdAt: user.createdAt,
+      trialEndsAt,
+    });
 
     await prisma.auditLog.create({
       data: {
