@@ -192,6 +192,107 @@ body[data-scroll-locked="true"] main {
   font-family: 'Cormorant Garamond', Georgia, Cambria, 'Times New Roman', Times, serif;
 }
 
+/* ------------------------------------------------------------------ */
+/* Sign-in / sign-up hero headline: staged entrance                    */
+/* ------------------------------------------------------------------ */
+@keyframes heroLetterRise {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes heroAccentIn {
+  from {
+    opacity: 0;
+    transform: translateX(-0.35em) skewX(-8deg);
+    filter: blur(8px);
+    letter-spacing: 0.06em;
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) skewX(0);
+    filter: blur(0);
+    letter-spacing: normal;
+  }
+}
+
+@keyframes heroUnderline {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes heroTextUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hero-letter {
+  display: inline-block;
+  opacity: 0;
+  animation: heroLetterRise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity, filter;
+}
+
+.hero-accent {
+  display: inline-block;
+  position: relative;
+  padding-right: 0.08em; /* keeps the italic overhang inside the underline */
+  opacity: 0;
+  animation: heroAccentIn 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--hero-delay, 0s);
+}
+
+.hero-accent::after {
+  content: "";
+  position: absolute;
+  left: 0.02em;
+  right: 0.1em;
+  bottom: -0.06em;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c28e36 0%, #fbe7be 55%, rgba(251, 231, 190, 0) 100%);
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: heroUnderline 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--hero-delay, 0s) + 0.6s);
+}
+
+.hero-text {
+  opacity: 0;
+  animation: heroTextUp 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-letter,
+  .hero-accent,
+  .hero-accent::after,
+  .hero-text {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}
+
 /* Print Styles for Official Customer Reports, Invoices, Receipts and Ledger Statements */
 @media print {
   /* Hide non-printable app shell elements */

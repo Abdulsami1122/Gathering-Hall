@@ -9,6 +9,7 @@ import { authApi } from "@/services/api/auth.api";
 import { getFirstAllowedDashboardRoute } from "@/lib/permissions";
 import { settingsApi, PublicSupportSettings } from "@/services/api/settings.api";
 import { Modal } from "@/components/ui/modal";
+import { RevealLetters, RevealAccent, RevealText } from "@/components/auth/hero-reveal";
 import {
   User,
   Mail,
@@ -232,28 +233,32 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               {/* Center Headlines */}
               <div className="space-y-4 my-auto drop-shadow-[0_2px_14px_rgba(0,0,0,0.95)] max-w-lg">
                 {isSignUp ? (
-                  <div className="animate-fadeIn">
+                  <div key="hero-signup">
                     <h2 className="text-3xl sm:text-4xl lg:text-5xl font-light text-white tracking-tight leading-[1.1]">
-                      Start the{" "}
-                      <span className="font-display-serif italic font-normal text-[#fbe7be] block mt-1.5">
-                        first page.
+                      <RevealLetters text="Start the" start={0.15} />
+                      <span className="block mt-1.5">
+                        <RevealAccent delay={0.75} className="font-display-serif italic font-normal text-[#fbe7be]">
+                          first page.
+                        </RevealAccent>
                       </span>
                     </h2>
-                    <p className="mt-4 text-xs sm:text-sm lg:text-base text-amber-100/95 leading-relaxed font-normal">
+                    <RevealText delay={1.35} className="mt-4 text-xs sm:text-sm lg:text-base text-amber-100/95 leading-relaxed font-normal">
                       Register your banquet hall to automate bookings, schedule dates on the live calendar, and manage customer ledgers.
-                    </p>
+                    </RevealText>
                   </div>
                 ) : (
-                  <div className="animate-fadeIn">
+                  <div key="hero-signin">
                     <h2 className="text-3xl sm:text-4xl lg:text-5xl font-light text-white tracking-tight leading-[1.1]">
-                      Welcome{" "}
-                      <span className="font-display-serif italic font-normal text-[#fbe7be] block mt-1.5">
-                        back.
+                      <RevealLetters text="Welcome" start={0.15} />
+                      <span className="block mt-1.5">
+                        <RevealAccent delay={0.75} className="font-display-serif italic font-normal text-[#fbe7be]">
+                          back.
+                        </RevealAccent>
                       </span>
                     </h2>
-                    <p className="mt-4 text-xs sm:text-sm lg:text-base text-amber-100/95 leading-relaxed font-normal">
+                    <RevealText delay={1.35} className="mt-4 text-xs sm:text-sm lg:text-base text-amber-100/95 leading-relaxed font-normal">
                       Your halls, reservations, and customer bookings are exactly where you left them.
-                    </p>
+                    </RevealText>
                   </div>
                 )}
               </div>
@@ -346,25 +351,29 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
           {/* Headline */}
           <div className="my-auto drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
             {isSignUp ? (
-              <h2 className="text-2xl sm:text-3xl font-light text-white tracking-tight">
-                Start the{" "}
-                <span className="font-display-serif italic font-normal text-[#fbe7be]">
+              <h2 key="m-hero-signup" className="text-2xl sm:text-3xl font-light text-white tracking-tight">
+                <RevealLetters text="Start the" start={0.15} />{" "}
+                <RevealAccent delay={0.7} className="font-display-serif italic font-normal text-[#fbe7be]">
                   first page.
-                </span>
+                </RevealAccent>
               </h2>
             ) : (
-              <h2 className="text-2xl sm:text-3xl font-light text-white tracking-tight">
-                Welcome{" "}
-                <span className="font-display-serif italic font-normal text-[#fbe7be]">
+              <h2 key="m-hero-signin" className="text-2xl sm:text-3xl font-light text-white tracking-tight">
+                <RevealLetters text="Welcome" start={0.15} />{" "}
+                <RevealAccent delay={0.7} className="font-display-serif italic font-normal text-[#fbe7be]">
                   back.
-                </span>
+                </RevealAccent>
               </h2>
             )}
-            <p className="mt-1 text-xs text-amber-100/90 max-w-xs mx-auto">
+            <RevealText
+              key={isSignUp ? "m-text-signup" : "m-text-signin"}
+              delay={1.2}
+              className="mt-1 text-xs text-amber-100/90 max-w-xs mx-auto"
+            >
               {isSignUp
                 ? "Register your banquet hall to join Chamkani network."
                 : "Your halls, reservations, and customer bookings."}
-            </p>
+            </RevealText>
           </div>
 
           {/* Switcher Pills on Mobile Banner */}
