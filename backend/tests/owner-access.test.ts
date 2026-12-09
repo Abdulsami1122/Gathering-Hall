@@ -470,6 +470,19 @@ async function main() {
     check("access is restored IMMEDIATELY (same session) -> booking created", restored.status === 201, restored);
     check("staff regain full access immediately", (await call("POST", "/bookings", { ...liveBody, eventDate: "2032-06-07", customerName: "Staff After" }, staffTok)).status === 201);
     check("owner can edit again -> 200", (await call("PUT", `/bookings/${bkId}`, { customerName: "Edited After Payment" }, trialTok)).status === 200);
+    // ---- Edit booking: switch between Confirmed and Hold
+    const toHold = await call("PUT", `/bookings/${bkId}`, { status: "HOLD" }, trialTok);
+    check("Edit: Confirmed -> Hold -> 200 and status is HOLD", toHold.status === 200 && toHold.json?.data?.booking?.status === "HOLD", toHold);
+    check("a hold has no expiry timer", (await prisma.booking.findUnique({ where: { id: bkId }, select: { holdExpiresAt: true } }))?.holdExpiresAt === null);
+    const heldDup = await call("POST", "/bookings", { ...liveBody, customerName: "Other" }, trialTok);
+    check("a held date stays locked for other bookings -> 409", heldDup.status === 409, heldDup);
+    const toConf = await call("PUT", `/bookings/${bkId}`, { status: "CONFIRMED" }, trialTok);
+    check("Edit: Hold -> Confirmed -> 200 and status is CONFIRMED", toConf.status === 200 && toConf.json?.data?.booking?.status === "CONFIRMED", toConf);
+    const statusHist = await prisma.bookingHistory.findMany({ where: { bookingId: bkId, action: "BOOKING_EDITED" }, orderBy: { createdAt: "desc" }, take: 1 });
+    check("status change is recorded in the booking history", statusHist[0]?.fromStatus === "HOLD" && statusHist[0]?.toStatus === "CONFIRMED", statusHist[0]);
+    check("an invalid status is rejected -> 400", (await call("PUT", `/bookings/${bkId}`, { status: "EXPIRED" }, trialTok)).status === 400);
+    const sameStatus = await call("PUT", `/bookings/${bkId}`, { status: "CONFIRMED" }, trialTok);
+    check("sending the same status changes nothing -> 200", sameStatus.status === 200 && sameStatus.json?.data?.booking?.status === "CONFIRMED", sameStatus);
     const lme = (await call("GET", "/auth/me", undefined, trialTok)).json?.data?.user;
     check("owner sees lifetime access, no restriction", lme?.isLifetimeAccess === true && lme?.accessRestricted === false, lme);
     check("original trial dates are preserved", lme?.trialStartedAt === tu.trialStartedAt && lme?.trialEndsAt === expMe?.trialEndsAt, { lme, expMe });

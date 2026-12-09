@@ -124,6 +124,7 @@ export const bookingApi = {
       customerEmail?: string | null;
       customerAddress?: string | null;
       notes?: string | null;
+      status?: "HOLD" | "CONFIRMED";
       confirmFinancialChange?: boolean;
       confirmFullyPaidEdit?: boolean;
     }

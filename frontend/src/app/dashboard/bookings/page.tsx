@@ -60,6 +60,7 @@ export default function OwnerBookingsPage() {
   // Edit Booking States (Phase 3)
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
   const [editForm, setEditForm] = useState<{
+    status: "HOLD" | "CONFIRMED";
     eventDate: string;
     session: "DAY" | "NIGHT";
     eventType: string;
@@ -70,6 +71,7 @@ export default function OwnerBookingsPage() {
     customerAddress: string;
     notes: string;
   }>({
+    status: "CONFIRMED",
     eventDate: "",
     session: "DAY",
     eventType: "BARAT",
@@ -350,6 +352,7 @@ export default function OwnerBookingsPage() {
     const cleanNotes = (b.notes || "").replace(/\[SESSION:[^\]]+\]\s*/g, "").trim();
     setEditingBooking(b);
     setEditForm({
+      status: b.status === "HOLD" ? "HOLD" : "CONFIRMED",
       eventDate: b.eventDate,
       session: isNight ? "NIGHT" : "DAY",
       eventType: b.eventType || "BARAT",
@@ -399,6 +402,7 @@ export default function OwnerBookingsPage() {
     updateBookingMutation.mutate({
       id: editingBooking.id,
       payload: {
+        status: editForm.status,
         eventDate: editForm.eventDate,
         session: editForm.session,
         eventType: editForm.eventType,
@@ -3147,6 +3151,35 @@ export default function OwnerBookingsPage() {
 
               <form onSubmit={handleEditBookingSubmit} className="space-y-4">
                 {/* Date, Session, Event Type */}
+                <div>
+                  <label className="block text-xs font-bold text-[#1f2421] mb-1">Booking Status</label>
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#d6cec3] bg-[#faf7f2] p-1 max-w-md">
+                    <button
+                      type="button"
+                      onClick={() => setEditForm((prev) => ({ ...prev, status: "CONFIRMED" }))}
+                      className={`rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
+                        editForm.status === "CONFIRMED" ? "bg-[#1e382b] text-white" : "text-[#7a6f60] hover:text-[#1f2421]"
+                      }`}
+                    >
+                      ✓ Confirmed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditForm((prev) => ({ ...prev, status: "HOLD" }))}
+                      className={`rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
+                        editForm.status === "HOLD" ? "bg-amber-500 text-white" : "text-[#7a6f60] hover:text-[#1f2421]"
+                      }`}
+                    >
+                      ◔ Hold
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#7a6f60]">
+                    {editForm.status === "HOLD"
+                      ? "A hold keeps the date reserved until you confirm or cancel it. It never expires on its own."
+                      : "Confirmed reservation."}
+                  </p>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-[#1f2421] mb-1">

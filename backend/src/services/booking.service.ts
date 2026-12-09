@@ -681,6 +681,7 @@ export class BookingService {
       customerEmail?: string | null;
       customerAddress?: string | null;
       notes?: string | null;
+      status?: "HOLD" | "CONFIRMED";
       confirmFinancialChange?: boolean;
       confirmFullyPaidEdit?: boolean;
     },
@@ -805,8 +806,14 @@ export class BookingService {
         : existing.customer?.address || null;
     const nextEventType = data.eventType || existing.eventType;
 
+    // HOLD and CONFIRMED both occupy the date, so switching needs no new availability check
+    const nextStatus = data.status ?? (existing.status as "HOLD" | "CONFIRMED");
+
     // Build structured field-level edit audit trail
     const changes: Record<string, { old: unknown; new: unknown }> = {};
+    if (nextStatus !== existing.status) {
+      changes.status = { old: existing.status, new: nextStatus };
+    }
     if (targetDate !== existing.eventDate) {
       changes.eventDate = { old: existing.eventDate, new: targetDate };
     }
@@ -901,6 +908,8 @@ export class BookingService {
           remainingAmount: newRemaining,
           commissionAmount,
           notes: rebuiltNotes,
+          status: nextStatus as BookingStatus,
+          holdExpiresAt: null,
         },
       });
 
@@ -917,7 +926,7 @@ export class BookingService {
           bookingId: id,
           action: "BOOKING_EDITED",
           fromStatus: existing.status,
-          toStatus: existing.status,
+          toStatus: nextStatus as BookingStatus,
           performedBy: user.name || user.userId,
           notes: `Edited by ${user.name} on ${getKarachiDateString()}: ${diffLines.join("; ")}${priceNote}`,
         },

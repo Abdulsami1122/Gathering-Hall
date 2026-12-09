@@ -29,6 +29,8 @@ export const updateBookingSchema = z.object({
   customerEmail: z.string().email("Invalid customer email").optional().nullable().or(z.literal("")),
   customerAddress: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  /** Switch a booking between a token HOLD and a CONFIRMED reservation. */
+  status: z.enum(["HOLD", "CONFIRMED"]).optional(),
   confirmFinancialChange: z.boolean().optional(),
   confirmFullyPaidEdit: z.boolean().optional(),
 });
