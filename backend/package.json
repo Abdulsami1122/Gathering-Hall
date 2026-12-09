@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "prisma generate && tsc",
     "start": "tsx src/server.ts",
     "test": "tsx tests/security-check.ts",
     "prisma:generate": "prisma generate",

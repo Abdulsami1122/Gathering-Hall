@@ -53,6 +53,9 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional().default(""),
   EMAIL_FROM: z.string().optional().default(""),
   ADMIN_NOTIFY_EMAIL: z.string().optional().default(""),
+
+  // Vercel Cron calls /api/cron/* with "Authorization: Bearer <CRON_SECRET>"
+  CRON_SECRET: z.string().optional().default(""),
 });
 
 export const env = envSchema.parse(process.env);

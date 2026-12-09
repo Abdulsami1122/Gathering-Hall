@@ -11,6 +11,8 @@ import staffRoutes from "./staff.routes.js";
 import ownerPaymentRoutes from "./ownerPayment.routes.js";
 import planRoutes from "./plan.routes.js";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
+import { runTrialEmailSweep } from "../services/trialEmail.service.js";
 import { apiSuccess, apiError } from "../utils/apiResponse.js";
 
 const router = Router();
@@ -27,6 +29,20 @@ router.get("/health/database", async (req, res) => {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     apiError(res, `Database check failed: ${msg}`, 500);
+  }
+});
+
+// Scheduled jobs (Vercel Cron). On a long-running server the in-process scheduler does the same.
+router.get("/cron/trial-emails", async (req, res, next) => {
+  try {
+    const secret = env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+      apiError(res, "Unauthorized", 401);
+      return;
+    }
+    apiSuccess(res, await runTrialEmailSweep());
+  } catch (err) {
+    next(err);
   }
 });
 
