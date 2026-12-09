@@ -10,6 +10,7 @@ import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { computeBookingFinancials } from "@/lib/financials";
+import { downloadReceiptPdf } from "@/lib/receipt-pdf";
 import { getKarachiToday } from "@/lib/karachiDate";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
@@ -342,6 +343,29 @@ export default function OwnerBookingsPage() {
       setEditError(err?.response?.data?.message || err?.message || "Failed to update booking.");
     },
   });
+
+  /** "Download Receipt": builds the PDF and downloads it immediately (no print window). */
+  const handleDownloadReceipt = async (b: Booking) => {
+    try {
+      const fin = computeBookingFinancials(b);
+      await downloadReceiptPdf({
+        hallName: b.hall?.name || hallDisplayName,
+        hallCity: b.hall?.city,
+        bookingNumber: b.bookingNumber,
+        customerName: b.customerName,
+        customerPhone: b.customerPhone,
+        eventDate: b.eventDate,
+        session: b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY",
+        totalAmount: fin.totalBooking,
+        receivedToDate: fin.paid,
+        waivedAmount: fin.waived,
+        waiveReason: b.waiveReason,
+        remaining: fin.remaining,
+      });
+    } catch (err: any) {
+      window.alert(err?.message || "Could not create the receipt PDF. Please try again.");
+    }
+  };
 
   const handleOpenEditBooking = (b: Booking) => {
     if (isReadOnly) {
@@ -1519,8 +1543,8 @@ export default function OwnerBookingsPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setReceiptPayment({ booking: b });
                       close();
+                      handleDownloadReceipt(b);
                     }}
                     className="w-full flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#1f2421] hover:bg-[#faf7f2] transition cursor-pointer"
                   >
@@ -3143,7 +3167,11 @@ export default function OwnerBookingsPage() {
               </div>
 
               {editError && (
-                <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 border border-rose-200">
+                <div
+                  role="alert"
+                  ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
+                  className="mb-4 flex items-center gap-2 rounded-xl bg-rose-50 p-3 text-xs text-rose-700 border border-rose-200"
+                >
                   <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
                   <span>{editError}</span>
                 </div>
