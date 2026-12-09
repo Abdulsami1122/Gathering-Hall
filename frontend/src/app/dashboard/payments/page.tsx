@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { paymentApi, Payment, WaiverRecord, RefundRecord } from "@/services/api/payment.api";
 import { bookingApi } from "@/services/api/booking.api";
+import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { useAuth } from "@/context/auth-context";
@@ -31,7 +32,7 @@ function formatPaymentMethodLabel(p: Payment): string {
 }
 
 export default function OwnerPaymentsPage() {
-  const { brandSettings, hasPermission } = useAuth();
+  const { brandSettings, hasPermission, isReadOnly } = useAuth();
   const canAccessPaymentsPage = hasPermission([
     STAFF_PERMISSIONS.MANAGE_PAYMENTS,
     STAFF_PERMISSIONS.VIEW_PAYMENT_HISTORY,
@@ -210,10 +211,12 @@ export default function OwnerPaymentsPage() {
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               onClick={() => {
+                if (isReadOnly) return notifyTrialExpired();
                 setFormError(null);
                 setCreateModalOpen(true);
               }}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer"
+              title={isReadOnly ? "Disabled: your free trial has expired" : undefined}
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer ${isReadOnly ? "opacity-50" : ""}`}
             >
               <Plus className="h-4 w-4" />
               <span>Record Payment</span>

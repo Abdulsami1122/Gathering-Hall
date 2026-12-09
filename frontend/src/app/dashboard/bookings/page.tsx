@@ -5,7 +5,8 @@ import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { bookingApi, Booking } from "@/services/api/booking.api";
 import { paymentApi, Payment } from "@/services/api/payment.api";
-import { hallApi } from "@/services/api/hall.api";
+import { hallApi, ensureOwnerHall, HALL_QUERY_KEYS } from "@/services/api/hall.api";
+import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { computeBookingFinancials } from "@/lib/financials";
@@ -42,7 +43,7 @@ import {
 
 export default function OwnerBookingsPage() {
   const queryClient = useQueryClient();
-  const { sessionSettings, brandSettings, hasPermission } = useAuth();
+  const { sessionSettings, brandSettings, hasPermission, isReadOnly } = useAuth();
   const canManageBookings = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
   const canManagePayments = hasPermission(STAFF_PERMISSIONS.MANAGE_PAYMENTS);
   const canViewReceipts = hasPermission([
@@ -341,6 +342,10 @@ export default function OwnerBookingsPage() {
   });
 
   const handleOpenEditBooking = (b: Booking) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     const isNight = b.session === "NIGHT" || b.notes?.includes("[SESSION:NIGHT]");
     const cleanNotes = (b.notes || "").replace(/\[SESSION:[^\]]+\]\s*/g, "").trim();
     setEditingBooking(b);
@@ -466,6 +471,10 @@ export default function OwnerBookingsPage() {
   });
 
   const handleOpenCancelModal = (b: Booking) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     setCancelModalBooking(b);
     setCancelReason("");
     setCancelConfirmed(false);
@@ -537,6 +546,10 @@ export default function OwnerBookingsPage() {
   };
 
   const handleOpenRefundModal = (b: Booking) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     const fin = computeBookingFinancials(b);
     setRefundModalBooking(b);
     setRefundError(null);
@@ -597,6 +610,10 @@ export default function OwnerBookingsPage() {
   });
 
   const handleUnblock = (b: Booking | any) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     const targetId = (b as any).blockedDateId || b.id;
     if (confirm(`Are you sure you want to reopen and unblock this date (${b.eventDate})? It will become open and available for reservations again.`)) {
       unblockMutation.mutate(targetId);
@@ -619,6 +636,10 @@ export default function OwnerBookingsPage() {
   });
 
   const handleDeleteBooking = (b: Booking) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     if (
       confirm(
         `Are you sure you want to delete reservation #${b.bookingNumber} for ${b.customerName}?\n\nIt will be moved to the Recycle Bin and removed from the Availability Calendar and reports.`
@@ -678,6 +699,10 @@ export default function OwnerBookingsPage() {
   });
 
   const handleOpenWaive = (booking: Booking) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     setWaiveBooking(booking);
     setWaiveError(null);
     setWaiveForm({
@@ -715,11 +740,21 @@ export default function OwnerBookingsPage() {
     });
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    const targetHallId = bookingForm.hallId || singleHall?.id || "";
+    let targetHallId = bookingForm.hallId || singleHall?.id || "";
+    if (!targetHallId) {
+      // First booking of a new owner: create their hall automatically
+      try {
+        targetHallId = await ensureOwnerHall(hallDisplayName);
+        HALL_QUERY_KEYS.forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      } catch (err: any) {
+        setFormError(err?.message || "Could not set up your hall. Please try again.");
+        return;
+      }
+    }
 
     createMutation.mutate({
       ...bookingForm,
@@ -730,6 +765,10 @@ export default function OwnerBookingsPage() {
   };
 
   const handleOpenReceivePayment = (booking: Booking) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     setReceivePaymentBooking(booking);
     setPaymentError(null);
     // Suggest remaining balance or 50,000 as default
@@ -810,10 +849,12 @@ export default function OwnerBookingsPage() {
 
           <button
             onClick={() => {
+              if (isReadOnly) return notifyTrialExpired();
               setFormError(null);
               setCreateModalOpen(true);
             }}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer whitespace-nowrap"
+            title={isReadOnly ? "Disabled: your free trial has expired" : undefined}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs active:scale-[0.98] cursor-pointer whitespace-nowrap ${isReadOnly ? "opacity-50" : ""}`}
           >
             <Plus className="h-4 w-4 shrink-0" />
             <span>Create Booking</span>

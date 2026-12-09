@@ -8,10 +8,30 @@ export interface OwnerWithStats extends User {
   lastLoginAt?: string | null;
   isNew?: boolean;
   isRecentlyActive?: boolean;
+  hallName?: string | null;
+  trialStartedAt?: string | null;
+  trialDurationDays?: number;
+  trialStatus?: "NOT_STARTED" | "ACTIVE" | "EXPIRED";
+  trialDaysLeft?: number | null;
+  isLifetimeAccess?: boolean;
+  subscriptionStatus?: "ACTIVATED" | "NOT_ACTIVATED";
+  accessRestricted?: boolean;
+  lifetimeGrantedAt?: string | null;
+  lifetimeGrantedBy?: string | null;
+  lifetimeNotes?: string | null;
   _count?: { halls: number; bookings: number };
 }
 
 export type Owner = OwnerWithStats;
+
+export interface OwnerAccessState {
+  id: string;
+  name: string;
+  isLifetimeAccess: boolean;
+  subscriptionStatus: "ACTIVATED" | "NOT_ACTIVATED";
+  trialStatus: "NOT_STARTED" | "ACTIVE" | "EXPIRED";
+  accessRestricted: boolean;
+}
 
 export interface DeletedOwner {
   id: string;
@@ -83,6 +103,10 @@ export const ownerApi = {
 
   async resetPassword(id: string, newPassword: string) {
     return api.post<{ success: boolean; message: string }>(`/owners/${id}/reset-password`, { newPassword });
+  },
+
+  async setLifetimeAccess(id: string, enabled: boolean, notes?: string) {
+    return api.patch<{ owner: OwnerAccessState }>(`/owners/${id}/lifetime-access`, { enabled, notes });
   },
 
   async remove(id: string) {

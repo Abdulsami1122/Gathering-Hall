@@ -19,8 +19,9 @@ import {
   parseISO,
   isValid,
 } from "date-fns";
-import { hallApi, Hall } from "@/services/api/hall.api";
+import { hallApi, Hall, ensureOwnerHall, HALL_QUERY_KEYS } from "@/services/api/hall.api";
 import { bookingApi, CalendarAvailabilityEvent } from "@/services/api/booking.api";
+import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
@@ -152,7 +153,7 @@ function parseSearchDate(query: string, referenceDate: Date): Date | null {
 export default function AvailabilityCalendarPage() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const { sessionSettings, brandSettings, hasPermission } = useAuth();
+  const { sessionSettings, brandSettings, hasPermission, isReadOnly } = useAuth();
   const canManageCalendar = hasPermission(STAFF_PERMISSIONS.MANAGE_CALENDAR);
   const canManageBookings = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
   const canPrintVoucher = hasPermission([
@@ -486,6 +487,10 @@ export default function AvailabilityCalendarPage() {
 
   // Helper to open booking modal for a specific date and session
   const openBookingFor = (dateStr: string, session: SessionType = "DAY", prefHallId?: string) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     if (!canManageBookings) return;
     const defaultHall = prefHallId || (activeHallId !== "ALL" ? activeHallId : (hallsData?.[0]?.id || ""));
     setBookingForm((prev) => ({
@@ -500,6 +505,10 @@ export default function AvailabilityCalendarPage() {
 
   // Helper to open block modal for a specific date
   const openBlockFor = (dateStr: string, session: "DAY" | "NIGHT" | "BOTH" = "BOTH", prefHallId?: string) => {
+    if (isReadOnly) {
+      notifyTrialExpired();
+      return;
+    }
     const defaultHall = prefHallId || (activeHallId !== "ALL" ? activeHallId : (hallsData?.[0]?.id || ""));
     setBlockForm((prev) => ({
       ...prev,
@@ -564,12 +573,22 @@ export default function AvailabilityCalendarPage() {
     },
   });
 
-  const handleBookingSubmit = (e: React.FormEvent) => {
+  // New owners have no hall record yet: create their hall the first time it is needed
+  const resolveHallId = async (preferred: string): Promise<string> => {
+    if (preferred) return preferred;
+    const id = await ensureOwnerHall(hallDisplayName);
+    HALL_QUERY_KEYS.forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+    return id;
+  };
+
+  const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookingError(null);
-    const targetHallId = activeHallId !== "ALL" ? activeHallId : (bookingForm.hallId || hallsData?.[0]?.id || "");
-    if (!targetHallId) {
-      setBookingError("Please select a hall venue first.");
+    let targetHallId = activeHallId !== "ALL" ? activeHallId : (bookingForm.hallId || hallsData?.[0]?.id || "");
+    try {
+      targetHallId = await resolveHallId(targetHallId);
+    } catch (err: any) {
+      setBookingError(err?.message || "Could not set up your hall. Please try again.");
       return;
     }
     createBookingMutation.mutate({
@@ -580,12 +599,14 @@ export default function AvailabilityCalendarPage() {
     });
   };
 
-  const handleBlockSubmit = (e: React.FormEvent) => {
+  const handleBlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBlockError(null);
-    const targetHallId = activeHallId !== "ALL" ? activeHallId : (blockForm.hallId || hallsData?.[0]?.id || "");
-    if (!targetHallId) {
-      setBlockError("Please select a hall venue first.");
+    let targetHallId = activeHallId !== "ALL" ? activeHallId : (blockForm.hallId || hallsData?.[0]?.id || "");
+    try {
+      targetHallId = await resolveHallId(targetHallId);
+    } catch (err: any) {
+      setBlockError(err?.message || "Could not set up your hall. Please try again.");
       return;
     }
     blockDateMutation.mutate({

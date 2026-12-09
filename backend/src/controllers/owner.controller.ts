@@ -95,6 +95,20 @@ export class OwnerController {
     }
   }
 
+  async setLifetimeAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { enabled, notes } = req.body;
+      const result = await ownerService.setLifetimeAccess(req.params.id as string, enabled, req.user!.userId, notes);
+      apiSuccess(
+        res,
+        { owner: result },
+        enabled ? "Lifetime access enabled. Full access restored." : "Lifetime access disabled."
+      );
+    } catch (err: unknown) {
+      next(err);
+    }
+  }
+
   async remove(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await ownerService.deleteOwner(req.params.id as string, req.user!.userId);

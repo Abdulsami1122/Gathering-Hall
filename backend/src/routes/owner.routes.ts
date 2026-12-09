@@ -2,7 +2,7 @@ import { Router } from "express";
 import { ownerController } from "../controllers/owner.controller.js";
 import { authenticate, requireRole } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
-import { createOwnerSchema, updateOwnerSchema, updateOwnerStatusSchema } from "../validators/owner.validator.js";
+import { createOwnerSchema, updateOwnerSchema, updateOwnerStatusSchema, lifetimeAccessSchema } from "../validators/owner.validator.js";
 import { Role } from "@prisma/client";
 
 const router = Router();
@@ -33,6 +33,9 @@ router.post("/:id/reset-password", (req, res, next) =>
 );
 
 
+router.patch("/:id/lifetime-access", validate(lifetimeAccessSchema), (req, res, next) =>
+  ownerController.setLifetimeAccess(req, res, next)
+);
 router.delete("/:id", (req, res, next) => ownerController.remove(req, res, next));
 router.post("/:id/restore", (req, res, next) => ownerController.restore(req, res, next));
 router.delete("/:id/permanent", (req, res, next) => ownerController.purge(req, res, next));

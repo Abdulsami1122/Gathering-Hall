@@ -17,8 +17,14 @@ export interface UserDTO {
   isActive?: boolean;
   hallId?: string | null;
   hallName?: string | null;
-  /** Set when the owner signed up through "Start 7-day free trial". */
+  /** Free trial / lifetime access. For staff this is their hall owner's access. */
+  trialStartedAt?: Date | null;
   trialEndsAt?: Date | null;
+  trialStatus?: "NOT_STARTED" | "ACTIVE" | "EXPIRED";
+  trialDaysLeft?: number | null;
+  isLifetimeAccess?: boolean;
+  /** True when the trial expired and no lifetime access: the account is read-only. */
+  accessRestricted?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -32,4 +38,6 @@ export interface AuthPayload {
   isStaff?: boolean;
   ownerId?: string | null;
   permissions?: string[];
+  /** Filled by authenticate(): owner (or the staff's owner) is read-only. */
+  accessRestricted?: boolean;
 }

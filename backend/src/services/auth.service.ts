@@ -4,7 +4,8 @@ import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/
 import { Role, OwnerStatus } from "@prisma/client";
 import { UserDTO, AuthPayload } from "../types/user.types.js";
 import { settingsService } from "./settings.service.js";
-import { sendSignupEmails } from "./trialEmail.service.js";
+import { sendSignupEmails, sendTrialStartedEmail } from "./trialEmail.service.js";
+import { accessService, TRIAL_DAYS } from "./access.service.js";
 import { ALL_STAFF_PERMISSIONS } from "../utils/permissions.js";
 import {
   ensureStaffSchema,
@@ -12,14 +13,21 @@ import {
   resolveEffectiveRoleAndPerms,
 } from "../utils/staffSchema.js";
 
-/** Length of the free trial offered on the sign-in page. */
-export const TRIAL_DAYS = 7;
+export { TRIAL_DAYS };
 
-async function getTrialEndsAt(userId: string): Promise<Date | null> {
-  const rows = await prisma.$queryRaw<{ trialEndsAt: Date | null }[]>`
-    SELECT "trialEndsAt" FROM "users" WHERE id = ${userId} LIMIT 1
-  `;
-  return rows[0]?.trialEndsAt ?? null;
+/** Trial / lifetime fields for the user object (staff see their hall owner's access). */
+async function accessFields(role: string, userId: string, ownerId: string | null) {
+  const key = role === "STAFF" ? ownerId : role === "HALL_OWNER" ? userId : null;
+  if (!key) return {};
+  const a = await accessService.getAccessInfo(key);
+  return {
+    trialStartedAt: a.trialStartedAt,
+    trialEndsAt: a.trialEndsAt,
+    trialStatus: a.trialStatus,
+    trialDaysLeft: a.trialDaysLeft,
+    isLifetimeAccess: a.isLifetimeAccess,
+    accessRestricted: a.accessRestricted,
+  };
 }
 
 export class AuthService {
@@ -72,20 +80,15 @@ export class AuthService {
       },
     });
 
-    let trialEndsAt: Date | null = null;
-    if (data.trial) {
-      trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-      await prisma.$executeRaw`UPDATE "users" SET "trialEndsAt" = (${trialEndsAt.toISOString()}::timestamptz AT TIME ZONE 'UTC') WHERE id = ${user.id}`;
-    }
-
-    // Welcome email to the owner + "new owner" alert to the Super Admin (in the background)
+    // "New owner signed up" alert to the Super Admin (background). The 7-day trial and the
+    // owner's welcome email start the first time they sign in.
     sendSignupEmails({
       id: user.id,
       name: user.name,
       email: user.email,
       phone: user.phone,
       createdAt: user.createdAt,
-      trialEndsAt,
+      trialEndsAt: null,
     });
 
     await prisma.auditLog.create({
@@ -109,7 +112,11 @@ export class AuthService {
       isActive: true,
       hallId: null,
       hallName: null,
-      trialEndsAt,
+      trialEndsAt: null,
+      trialStatus: "NOT_STARTED",
+      trialDaysLeft: null,
+      isLifetimeAccess: false,
+      accessRestricted: false,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -178,6 +185,14 @@ export class AuthService {
       }
     }
 
+    // First sign-in of a hall owner starts the one-time 7-day free trial (never restarts)
+    if (resolved.effectiveRole === "HALL_OWNER") {
+      const started = await accessService.startTrialOnFirstLogin(user.id);
+      if (started) {
+        sendTrialStartedEmail({ id: user.id, name: user.name, email: user.email, trialEndsAt: started.trialEndsAt });
+      }
+    }
+
     const authPayload: AuthPayload = {
       userId: user.id,
       email: user.email,
@@ -228,7 +243,7 @@ export class AuthService {
       isActive: meta.isActive,
       hallId: hallCtx.hallId,
       hallName: hallCtx.hallName,
-      trialEndsAt: await getTrialEndsAt(user.id),
+      ...(await accessFields(resolved.effectiveRole, user.id, resolved.ownerId)),
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
     };
@@ -368,7 +383,7 @@ export class AuthService {
       isActive: meta.isActive,
       hallId: hallCtx.hallId,
       hallName: hallCtx.hallName,
-      trialEndsAt: await getTrialEndsAt(meta.id),
+      ...(await accessFields(resolved.effectiveRole, meta.id, resolved.ownerId)),
       createdAt: meta.createdAt,
       updatedAt: meta.updatedAt,
     };

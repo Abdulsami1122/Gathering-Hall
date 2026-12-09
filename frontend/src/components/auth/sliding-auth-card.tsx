@@ -646,7 +646,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               </h1>
               <p className="text-xs sm:text-sm font-medium text-[#6c726d] mb-4">
                 {trialMode
-                  ? "Create your account and use every feature free for 7 days. No payment needed."
+                  ? "Create your account and use every feature free for 7 days, starting the first time you sign in. No payment needed."
                   : "Register your hall business to join the Chamkani network."}
               </p>
 

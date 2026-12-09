@@ -25,3 +25,8 @@ export const updateOwnerSchema = z.object({
 export const updateOwnerStatusSchema = z.object({
   status: ownerStatusEnum,
 });
+
+export const lifetimeAccessSchema = z.object({
+  enabled: z.boolean({ required_error: "Choose ON or OFF" }),
+  notes: z.string().trim().max(500, "Notes are too long").optional().nullable(),
+});

@@ -22,6 +22,8 @@ import {
   CalendarCheck,
   Mail,
   Phone,
+  Infinity as InfinityIcon,
+  Timer,
 } from "lucide-react";
 
 type Tab = "NEW" | "ACTIVE" | "BLOCKED" | "ALL";
@@ -34,6 +36,7 @@ const TABS: { id: Tab; label: string; countKey: keyof OwnerAccessSummary }[] = [
 ];
 
 const PAGE_SIZE = 10;
+const TZ = "Asia/Karachi";
 
 function timeAgo(iso?: string | null): string {
   if (!iso) return "Never";
@@ -45,18 +48,66 @@ function timeAgo(iso?: string | null): string {
   if (hr < 24) return `${hr} hr ago`;
   const day = Math.floor(hr / 24);
   if (day < 30) return `${day} day${day === 1 ? "" : "s"} ago`;
-  return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString("en-GB", { timeZone: TZ, day: "2-digit", month: "short", year: "numeric" });
 }
 
-function fullDate(iso?: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+const shortDate = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleDateString("en-GB", { timeZone: TZ, day: "2-digit", month: "short", year: "numeric" }) : "—";
+
+function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: () => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onChange}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+        checked ? "bg-[#1e382b]" : "bg-[#d6cec3]"
+      }`}
+    >
+      <span
+        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+          checked ? "translate-x-[22px]" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+function TrialBadge({ o }: { o: Owner }) {
+  const st = o.trialStatus || "NOT_STARTED";
+  const cls =
+    st === "ACTIVE"
+      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+      : st === "EXPIRED"
+      ? "bg-rose-50 text-rose-700 border-rose-200"
+      : "bg-[#f3eee6] text-[#7a6f60] border-[#e5ded4]";
+  const dot = st === "ACTIVE" ? "bg-emerald-500" : st === "EXPIRED" ? "bg-rose-500" : "bg-[#c9c0b3]";
+  return (
+    <div>
+      <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${cls}`}>
+        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
+        {st === "ACTIVE" ? "Active" : st === "EXPIRED" ? "Expired" : "Not started"}
+      </span>
+      <p className="mt-1 text-[11px] text-[#7a6f60] leading-snug">
+        {o.trialDurationDays ?? 7} days
+        {st === "ACTIVE" && o.trialDaysLeft ? ` · ${o.trialDaysLeft} left` : ""}
+        {st !== "NOT_STARTED" && o.trialEndsAt ? (
+          <>
+            <br />
+            {st === "ACTIVE" ? "Ends" : "Ended"} {shortDate(o.trialEndsAt)}
+          </>
+        ) : (
+          <>
+            <br />
+            Starts at first sign-in
+          </>
+        )}
+      </p>
+    </div>
+  );
 }
 
 export default function OwnerAccessPage() {
@@ -65,11 +116,13 @@ export default function OwnerAccessPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [confirm, setConfirm] = useState<{ owner: Owner; action: "block" | "unblock" } | null>(null);
+  const [lifetime, setLifetime] = useState<{ owner: Owner; enable: boolean } | null>(null);
+  const [notes, setNotes] = useState("");
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const notify = (type: "success" | "error", text: string) => {
     setBanner({ type, text });
-    setTimeout(() => setBanner(null), 4500);
+    setTimeout(() => setBanner(null), 5000);
   };
 
   const { data: summary, refetch: refetchSummary } = useQuery<OwnerAccessSummary>({
@@ -98,13 +151,15 @@ export default function OwnerAccessPage() {
     refetchInterval: 30000,
   });
 
+  const refreshAll = () =>
+    ["owner-access-summary", "owner-access-list", "admin-owners", "admin-recent-owners", "super-admin-overview"].forEach((key) =>
+      queryClient.invalidateQueries({ queryKey: [key] })
+    );
+
   const statusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: "APPROVED" | "BLOCKED" }) =>
-      ownerApi.updateStatus(id, status),
+    mutationFn: ({ id, status }: { id: string; status: "APPROVED" | "BLOCKED" }) => ownerApi.updateStatus(id, status),
     onSuccess: (_r, vars) => {
-      ["owner-access-summary", "owner-access-list", "admin-owners", "admin-recent-owners", "super-admin-overview"].forEach(
-        (key) => queryClient.invalidateQueries({ queryKey: [key] })
-      );
+      refreshAll();
       notify(
         "success",
         vars.status === "BLOCKED"
@@ -119,6 +174,26 @@ export default function OwnerAccessPage() {
     },
   });
 
+  const lifetimeMutation = useMutation({
+    mutationFn: ({ id, enabled, notes }: { id: string; enabled: boolean; notes?: string }) =>
+      ownerApi.setLifetimeAccess(id, enabled, notes),
+    onSuccess: (_r, vars) => {
+      refreshAll();
+      notify(
+        "success",
+        vars.enabled
+          ? "Lifetime / All-Time Access enabled. The owner's full access is restored immediately."
+          : "Lifetime / All-Time Access disabled."
+      );
+      setLifetime(null);
+      setNotes("");
+    },
+    onError: (err: any) => {
+      notify("error", err?.message || "Failed to update lifetime access.");
+      setLifetime(null);
+    },
+  });
+
   const owners = list?.owners ?? [];
   const pagination = list?.pagination;
 
@@ -126,7 +201,6 @@ export default function OwnerAccessPage() {
     setTab(t);
     setPage(1);
   };
-
   const refresh = () => {
     refetchSummary();
     refetchList();
@@ -149,15 +223,11 @@ export default function OwnerAccessPage() {
 
   return (
     <div className="space-y-5 max-w-7xl">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal tracking-tight">
-            Owner Access
-          </h1>
+          <h1 className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal tracking-tight">Owner Access</h1>
           <p className="text-sm text-[#7a6f60] mt-1">
-            Watch new owner sign-ups, see who is active, and block or unblock accounts.
-            Owners are active the moment they register.
+            See each owner's free trial and subscription, turn Lifetime / All-Time Access on after payment, and block or unblock accounts.
           </p>
         </div>
         <button
@@ -172,22 +242,21 @@ export default function OwnerAccessPage() {
 
       {banner && (
         <div
-          className={`flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium border ${
+          className={`flex items-start gap-2.5 rounded-xl px-4 py-3 text-sm font-medium border ${
             banner.type === "success"
               ? "bg-emerald-50 text-emerald-800 border-emerald-200"
               : "bg-rose-50 text-rose-800 border-rose-200"
           }`}
         >
           {banner.type === "success" ? (
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
           ) : (
-            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
+            <AlertCircle className="h-4 w-4 mt-0.5 text-rose-600 shrink-0" />
           )}
           <span>{banner.text}</span>
         </div>
       )}
 
-      {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {stats.map((s) => (
           <div key={s.label} className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-4 shadow-2xs">
@@ -197,17 +266,13 @@ export default function OwnerAccessPage() {
                 <s.icon className={`h-3.5 w-3.5 ${s.tone}`} />
               </span>
             </div>
-            <p className={`mt-2 text-2xl font-semibold leading-none ${s.tone}`}>
-              {s.value === undefined ? "—" : s.value}
-            </p>
+            <p className={`mt-2 text-2xl font-semibold leading-none ${s.tone}`}>{s.value === undefined ? "—" : s.value}</p>
             {s.sub && <p className="mt-1 text-[11px] text-[#7a6f60]">{s.sub}</p>}
           </div>
         ))}
       </div>
 
-      {/* Table card */}
       <div className="rounded-2xl border border-[#e5ded4] bg-white shadow-2xs overflow-hidden">
-        {/* Tabs + search */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-[#efe9e0] bg-[#fcfaf7]">
           <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             {TABS.map((t) => {
@@ -219,18 +284,12 @@ export default function OwnerAccessPage() {
                   type="button"
                   onClick={() => switchTab(t.id)}
                   className={`inline-flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-                    active
-                      ? "bg-[#1e382b] text-white"
-                      : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/50"
+                    active ? "bg-[#1e382b] text-white" : "text-[#7a6f60] hover:text-[#1f2421] hover:bg-[#ebe3d7]/50"
                   }`}
                 >
                   {t.label}
                   {count !== null && (
-                    <span
-                      className={`rounded-full px-1.5 py-px text-[10px] font-bold ${
-                        active ? "bg-white/20 text-white" : "bg-[#ebe3d7] text-[#5c5449]"
-                      }`}
-                    >
+                    <span className={`rounded-full px-1.5 py-px text-[10px] font-bold ${active ? "bg-white/20 text-white" : "bg-[#ebe3d7] text-[#5c5449]"}`}>
                       {count}
                     </span>
                   )}
@@ -274,22 +333,20 @@ export default function OwnerAccessPage() {
           <>
             <div className="hidden lg:grid grid-cols-12 gap-4 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#9a8f80] border-b border-[#efe9e0]">
               <div className="col-span-3">Owner</div>
-              <div className="col-span-2">Signed up</div>
-              <div className="col-span-2">Last login</div>
-              <div className="col-span-2">Account</div>
-              <div className="col-span-1">Hall / Bookings</div>
-              <div className="col-span-2 text-right">Access</div>
+              <div className="col-span-2">Hall</div>
+              <div className="col-span-2">Free trial</div>
+              <div className="col-span-2">Subscription</div>
+              <div className="col-span-1">Lifetime</div>
+              <div className="col-span-2 text-right">Account</div>
             </div>
 
             <ul className="divide-y divide-[#efe9e0]">
               {owners.map((o) => {
                 const blocked = o.status === "BLOCKED";
                 const active = o.status === "APPROVED";
+                const lifetimeOn = Boolean(o.isLifetimeAccess);
                 return (
-                  <li
-                    key={o.id}
-                    className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 px-5 py-4 items-center hover:bg-[#fcfaf7] transition"
-                  >
+                  <li key={o.id} className="grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4 px-5 py-4 items-start hover:bg-[#fcfaf7] transition">
                     {/* Owner */}
                     <div className="lg:col-span-3 flex items-center gap-3 min-w-0">
                       <div
@@ -303,9 +360,7 @@ export default function OwnerAccessPage() {
                         <div className="flex items-center gap-2">
                           <p className="text-sm font-semibold text-[#1f2421] truncate">{o.name}</p>
                           {o.isNew && (
-                            <span className="rounded-full bg-amber-100 border border-amber-200 px-1.5 py-px text-[10px] font-bold text-amber-800">
-                              NEW
-                            </span>
+                            <span className="rounded-full bg-amber-100 border border-amber-200 px-1.5 py-px text-[10px] font-bold text-amber-800">NEW</span>
                           )}
                         </div>
                         <p className="text-xs text-[#7a6f60] truncate flex items-center gap-1 mt-0.5">
@@ -318,40 +373,81 @@ export default function OwnerAccessPage() {
                             {o.phone}
                           </p>
                         )}
+                        <p className="text-[11px] text-[#9a8f80] mt-1">
+                          Signed up {timeAgo(o.createdAt)} · Last login {timeAgo(o.lastLoginAt)}
+                        </p>
                       </div>
                     </div>
 
-                    {/* Signed up */}
-                    <div className="lg:col-span-2" title={fullDate(o.createdAt)}>
-                      <p className="text-sm text-[#1f2421]">{timeAgo(o.createdAt)}</p>
-                      <p className="text-[11px] text-[#9a8f80]">
-                        {new Date(o.createdAt).toLocaleDateString("en-GB", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })}
+                    {/* Hall */}
+                    <div className="lg:col-span-2 min-w-0">
+                      <p className="lg:hidden text-[10px] font-bold uppercase tracking-wider text-[#9a8f80] mb-0.5">Hall</p>
+                      <p className="text-sm font-medium text-[#1f2421] flex items-center gap-1.5 min-w-0">
+                        <Building2 className="h-3.5 w-3.5 shrink-0 text-[#7a6f60]" />
+                        <span className="truncate">{o.hallName || <span className="text-[#9a8f80] font-normal">No hall yet</span>}</span>
+                      </p>
+                      <p className="text-[11px] text-[#7a6f60] mt-1 flex items-center gap-1">
+                        <CalendarCheck className="h-3 w-3" />
+                        {o.bookingsCount ?? 0} booking{(o.bookingsCount ?? 0) === 1 ? "" : "s"}
                       </p>
                     </div>
 
-                    {/* Last login */}
-                    <div className="lg:col-span-2" title={fullDate(o.lastLoginAt)}>
-                      <p className="text-sm text-[#1f2421]">{timeAgo(o.lastLoginAt)}</p>
-                      <span
-                        className={`mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium ${
-                          o.isRecentlyActive ? "text-sky-700" : "text-[#9a8f80]"
-                        }`}
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            o.isRecentlyActive ? "bg-sky-500" : "bg-[#c9c0b3]"
-                          }`}
-                        />
-                        {o.isRecentlyActive ? "Recently active" : "Inactive"}
-                      </span>
+                    {/* Trial */}
+                    <div className="lg:col-span-2">
+                      <p className="lg:hidden text-[10px] font-bold uppercase tracking-wider text-[#9a8f80] mb-0.5">Free trial</p>
+                      <TrialBadge o={o} />
                     </div>
 
-                    {/* Account status */}
+                    {/* Subscription */}
                     <div className="lg:col-span-2">
+                      <p className="lg:hidden text-[10px] font-bold uppercase tracking-wider text-[#9a8f80] mb-0.5">Subscription</p>
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                          lifetimeOn
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-[#f3eee6] text-[#7a6f60] border-[#e5ded4]"
+                        }`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${lifetimeOn ? "bg-emerald-500" : "bg-[#c9c0b3]"}`} />
+                        {lifetimeOn ? "Activated" : "Not activated"}
+                      </span>
+                      <p className="mt-1 text-[11px] text-[#7a6f60] leading-snug">
+                        {lifetimeOn ? (
+                          <>
+                            Lifetime access
+                            {o.lifetimeGrantedAt ? ` since ${shortDate(o.lifetimeGrantedAt)}` : ""}
+                            {o.lifetimeNotes ? (
+                              <>
+                                <br />
+                                <span className="text-[#9a8f80]" title={o.lifetimeNotes}>Ref: {o.lifetimeNotes.length > 28 ? `${o.lifetimeNotes.slice(0, 28)}…` : o.lifetimeNotes}</span>
+                              </>
+                            ) : null}
+                          </>
+                        ) : o.accessRestricted ? (
+                          "Read-only (trial ended)"
+                        ) : (
+                          "Awaiting payment"
+                        )}
+                      </p>
+                    </div>
+
+                    {/* Lifetime toggle */}
+                    <div className="lg:col-span-1 flex lg:flex-col items-center lg:items-start gap-3 lg:gap-1.5">
+                      <p className="lg:hidden text-[10px] font-bold uppercase tracking-wider text-[#9a8f80]">Lifetime / All-Time Access</p>
+                      <Switch
+                        checked={lifetimeOn}
+                        label={`Lifetime / All-Time Access for ${o.name}`}
+                        disabled={lifetimeMutation.isPending}
+                        onChange={() => {
+                          setNotes("");
+                          setLifetime({ owner: o, enable: !lifetimeOn });
+                        }}
+                      />
+                      <span className={`text-[11px] font-bold ${lifetimeOn ? "text-emerald-700" : "text-[#9a8f80]"}`}>{lifetimeOn ? "ON" : "OFF"}</span>
+                    </div>
+
+                    {/* Account */}
+                    <div className="lg:col-span-2 flex lg:flex-col lg:items-end items-center justify-between gap-2">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
                           active
@@ -361,34 +457,14 @@ export default function OwnerAccessPage() {
                             : "bg-amber-50 text-amber-800 border-amber-200"
                         }`}
                       >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            active ? "bg-emerald-500" : blocked ? "bg-rose-500" : "bg-amber-500"
-                          }`}
-                        />
+                        <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-emerald-500" : blocked ? "bg-rose-500" : "bg-amber-500"}`} />
                         {active ? "Active" : blocked ? "Blocked" : o.status}
                       </span>
-                    </div>
-
-                    {/* Hall / bookings */}
-                    <div className="lg:col-span-1 flex lg:flex-col gap-3 lg:gap-0.5 text-xs text-[#5c5449]">
-                      <span className="inline-flex items-center gap-1" title="Halls">
-                        <Building2 className="h-3 w-3" />
-                        {o.hallsCount ?? 0}
-                      </span>
-                      <span className="inline-flex items-center gap-1" title="Bookings">
-                        <CalendarCheck className="h-3 w-3" />
-                        {o.bookingsCount ?? 0}
-                      </span>
-                    </div>
-
-                    {/* Action */}
-                    <div className="lg:col-span-2 flex lg:justify-end">
                       {blocked ? (
                         <button
                           type="button"
                           onClick={() => setConfirm({ owner: o, action: "unblock" })}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer active:scale-[0.98]"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer active:scale-[0.98]"
                         >
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Unblock
@@ -397,7 +473,7 @@ export default function OwnerAccessPage() {
                         <button
                           type="button"
                           onClick={() => setConfirm({ owner: o, action: "block" })}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 cursor-pointer active:scale-[0.98]"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 cursor-pointer active:scale-[0.98]"
                         >
                           <Ban className="h-3.5 w-3.5" />
                           Block
@@ -440,15 +516,13 @@ export default function OwnerAccessPage() {
         )}
       </div>
 
-      {/* Confirm modal */}
+      {/* Block / unblock */}
       <Modal isOpen={!!confirm} onClose={() => setConfirm(null)} maxWidth="max-w-sm">
         {confirm && (
           <div className="space-y-4 text-center">
             <div
               className={`mx-auto flex h-12 w-12 items-center justify-center rounded-full border ${
-                confirm.action === "block"
-                  ? "bg-rose-50 border-rose-200 text-rose-600"
-                  : "bg-emerald-50 border-emerald-200 text-emerald-600"
+                confirm.action === "block" ? "bg-rose-50 border-rose-200 text-rose-600" : "bg-emerald-50 border-emerald-200 text-emerald-600"
               }`}
             >
               {confirm.action === "block" ? <Ban className="h-5 w-5" /> : <ShieldCheck className="h-5 w-5" />}
@@ -474,17 +548,87 @@ export default function OwnerAccessPage() {
               <button
                 type="button"
                 disabled={statusMutation.isPending}
-                onClick={() =>
-                  statusMutation.mutate({
-                    id: confirm.owner.id,
-                    status: confirm.action === "block" ? "BLOCKED" : "APPROVED",
-                  })
-                }
+                onClick={() => statusMutation.mutate({ id: confirm.owner.id, status: confirm.action === "block" ? "BLOCKED" : "APPROVED" })}
                 className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60 ${
                   confirm.action === "block" ? "bg-rose-600 hover:bg-rose-700" : "bg-emerald-700 hover:bg-emerald-800"
                 }`}
               >
                 {statusMutation.isPending ? "Saving…" : confirm.action === "block" ? "Block owner" : "Unblock owner"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Lifetime / All-Time Access */}
+      <Modal isOpen={!!lifetime} onClose={() => setLifetime(null)} maxWidth="max-w-md">
+        {lifetime && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
+                  lifetime.enable ? "bg-emerald-50 border-emerald-200 text-emerald-700" : "bg-amber-50 border-amber-200 text-amber-700"
+                }`}
+              >
+                {lifetime.enable ? <InfinityIcon className="h-5 w-5" /> : <Timer className="h-5 w-5" />}
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-[#1f2421]">
+                  {lifetime.enable ? "Enable" : "Disable"} Lifetime / All-Time Access
+                </h3>
+                <p className="text-xs text-[#7a6f60]">
+                  {lifetime.owner.name}
+                  {lifetime.owner.hallName ? ` · ${lifetime.owner.hallName}` : ""}
+                </p>
+              </div>
+            </div>
+
+            {lifetime.enable ? (
+              <>
+                <ul className="space-y-1.5 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-3.5 text-sm text-[#4b5563]">
+                  <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-emerald-600" />Full access is restored immediately, including their staff.</li>
+                  <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-emerald-600" />The trial countdown and the expired alert disappear.</li>
+                  <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-emerald-600" />Original trial dates are kept and the trial never restarts.</li>
+                  <li className="flex gap-2"><CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-emerald-600" />It stays on until you turn it off.</li>
+                </ul>
+                <div>
+                  <label className="block text-xs font-semibold text-[#1f2421] mb-1.5">Payment reference / notes (optional)</label>
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="e.g. JazzCash TXN 123456, paid 09 Dec"
+                    className="w-full rounded-lg border border-[#d6cec3] bg-white px-3 py-2.5 text-sm text-[#1f2421] placeholder:text-[#a89f92] focus:border-[#1e382b] focus:ring-2 focus:ring-[#1e382b]/10 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-[#7a6f60]">Saved with the date and your name.</p>
+                </div>
+              </>
+            ) : (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+                {lifetime.owner.trialStatus === "EXPIRED"
+                  ? "Their free trial already ended, so they go back to read-only: they can sign in and view everything, but not create or change anything."
+                  : "Their account goes back to the normal free-trial rules. Nothing is deleted."}
+              </p>
+            )}
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setLifetime(null)}
+                className="flex-1 rounded-lg border border-[#d6cec3] bg-white px-4 py-2.5 text-sm font-semibold text-[#1f2421] hover:bg-[#f3eee6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={lifetimeMutation.isPending}
+                onClick={() => lifetimeMutation.mutate({ id: lifetime.owner.id, enabled: lifetime.enable, notes: notes.trim() || undefined })}
+                className={`flex-1 rounded-lg px-4 py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60 ${
+                  lifetime.enable ? "bg-emerald-700 hover:bg-emerald-800" : "bg-amber-600 hover:bg-amber-700"
+                }`}
+              >
+                {lifetimeMutation.isPending ? "Saving…" : lifetime.enable ? "Enable access" : "Disable access"}
               </button>
             </div>
           </div>

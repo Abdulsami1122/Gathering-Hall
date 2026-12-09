@@ -68,6 +68,7 @@ async function main() {
   const paymentIds: string[] = [];
   const planIds: string[] = [];
   let trialUserId: string | undefined;
+  let adminMadeId: string | undefined;
   try {
     console.log("\n[1] Owner registration is instant (no pending)");
     const reg = await call("POST", "/auth/register", {
@@ -380,25 +381,118 @@ async function main() {
     check("WhatsApp can be cleared and trial switched on", entUpd.json?.data?.plan?.whatsappNumber === null && entUpd.json?.data?.plan?.showTrial === true, entUpd.json?.data?.plan);
 
     const tEmail = `trial-${stamp}@example.test`;
-    const tReg = await call("POST", "/auth/register", { name: "Trial Owner", email: tEmail, phone: `0344${String(stamp).slice(-7)}`, password: "TrialPass123", trial: true });
+    const tReg = await call("POST", "/auth/register", { name: "Trial Owner", email: tEmail, phone: `0344${String(stamp).slice(-7)}`, password: "TrialPass123" });
     trialUserId = tReg.json?.data?.user?.id;
-    const ends = tReg.json?.data?.user?.trialEndsAt ? new Date(tReg.json.data.user.trialEndsAt).getTime() : 0;
-    const days = (ends - Date.now()) / 86400000;
-    check("free-trial sign-up gets a trial end date ~7 days away", tReg.status === 201 && days > 6.9 && days <= 7.01, { days, body: tReg.json?.data?.user });
+    check("sign-up does NOT start the trial yet", tReg.status === 201 && tReg.json?.data?.user?.trialEndsAt === null && tReg.json?.data?.user?.trialStatus === "NOT_STARTED", tReg.json?.data?.user);
     const tLogin = await call("POST", "/auth/login", { email: tEmail, password: "TrialPass123" });
-    check("login returns the trial end date", !!tLogin.json?.data?.user?.trialEndsAt, tLogin.json?.data?.user);
-    await new Promise((r) => setTimeout(r, 1500)); // sign-up emails are sent in the background
+    const tu = tLogin.json?.data?.user;
+    check("FIRST sign-in starts the trial", tu?.trialStatus === "ACTIVE" && !!tu?.trialStartedAt && !!tu?.trialEndsAt, tu);
+    const lenDays = (new Date(tu.trialEndsAt).getTime() - new Date(tu.trialStartedAt).getTime()) / 86400000;
+    check("trial lasts exactly 7 days", Math.abs(lenDays - 7) < 0.001, lenDays);
+    check("day 1 shows 7 days left", tu?.trialDaysLeft === 7, tu?.trialDaysLeft);
+    check("trial is not restricted while active", tu?.accessRestricted === false && tu?.isLifetimeAccess === false, tu);
+    await new Promise((r) => setTimeout(r, 1500)); // emails are sent in the background
     const mailed = async (tpl: string) => prisma.auditLog.count({ where: { userId: trialUserId, action: "EMAIL_SENT", details: { path: ["template"], equals: tpl } } });
-    check("welcome / trial-started email sent to the new owner", (await mailed("TRIAL_WELCOME")) === 1);
-    check("new-owner alert email sent to the Super Admin", (await mailed("ADMIN_NEW_SIGNUP")) === 1);
-    const tMe = await call("GET", "/auth/me", undefined, tLogin.json?.data?.token);
+    check("new-owner alert email sent to the Super Admin at sign-up", (await mailed("ADMIN_NEW_SIGNUP")) === 1);
+    check("welcome / trial-started email sent at first sign-in", (await mailed("TRIAL_WELCOME")) === 1);
+    const tLogin2 = await call("POST", "/auth/login", { email: tEmail, password: "TrialPass123" });
+    const tu2 = tLogin2.json?.data?.user;
+    check("signing in again does NOT restart the trial", tu2?.trialStartedAt === tu.trialStartedAt && tu2?.trialEndsAt === tu.trialEndsAt, { a: tu, b: tu2 });
+    await new Promise((r) => setTimeout(r, 800));
+    check("trial-started email is not sent twice", (await mailed("TRIAL_WELCOME")) === 1);
+    const tMe = await call("GET", "/auth/me", undefined, tLogin2.json?.data?.token);
+    check("/auth/me returns the same trial dates (no timezone shift)", tMe.json?.data?.user?.trialEndsAt === tu.trialEndsAt, tMe.json?.data?.user);
     const meDays = (new Date(tMe.json?.data?.user?.trialEndsAt).getTime() - Date.now()) / 86400000;
-    check("trial date read back from the database is still ~7 days (no timezone shift)", meDays > 6.9 && meDays <= 7.01, { meDays });
-    const normalMe = await call("GET", "/auth/me", undefined, ownerTok);
-    check("a normal sign-up has no trial date", normalMe.json?.data?.user?.trialEndsAt === null, normalMe.json?.data?.user);
+    check("~7 days remain right after the first sign-in", meDays > 6.9 && meDays <= 7.01, { meDays });
+    const adminCreated = await call("POST", "/owners", { name: "Admin Made", email: `adminmade-${stamp}@example.test`, phone: `0333${String(stamp).slice(-7)}`, password: "AdminMade123" }, adminToken);
+    adminMadeId = adminCreated.json?.data?.owner?.id;
+    check("super admin can create an owner", adminCreated.status === 201, adminCreated);
+
+    console.log("\n[14] Expired trial = read-only; Super Admin Lifetime Access");
+    const trialTok: string = tLogin2.json?.data?.token;
+    const tHall = await prisma.hall.create({
+      data: { ownerId: trialUserId!, name: "Trial Hall", city: "X", area: "Y", address: "Z", capacity: 50, priceWeekday: 1, priceWeekend: 1 },
+    });
+    const liveBody = { hallId: tHall.id, customerName: "Live Customer", customerPhone: "03001110000", eventDate: "2032-02-02", totalAmount: 50000, advanceAmount: 5000, status: "CONFIRMED", session: "DAY" };
+    const liveRes = await call("POST", "/bookings", liveBody, trialTok);
+    const bkId = liveRes.json?.data?.booking?.id;
+    check("while the trial is active the owner can create bookings -> 201", liveRes.status === 201 && !!bkId, liveRes);
+    const stRes = await call("POST", "/staff", { name: "Trial Staff", email: `tstaff-${stamp}@example.test`, password: "StaffPass123", permissions: ["MANAGE_BOOKINGS", "DASHBOARD_ACCESS", "MANAGE_PAYMENTS"] }, trialTok);
+    check("owner can add staff while the trial is active -> 201", stRes.status === 201, stRes);
+    const staffTok: string = (await call("POST", "/auth/login", { email: `tstaff-${stamp}@example.test`, password: "StaffPass123" })).json?.data?.token;
+    check("staff can create a booking while the trial is active", (await call("POST", "/bookings", { ...liveBody, eventDate: "2032-02-03", customerName: "Staff Made" }, staffTok)).status === 201);
+    const bkBefore = await prisma.booking.count({ where: { hall: { ownerId: trialUserId! } } });
+
+    // ---- the trial runs out
+    await prisma.$executeRaw`UPDATE "users" SET "trialEndsAt" = ((NOW() AT TIME ZONE 'UTC') - INTERVAL '1 minute') WHERE id = ${trialUserId}`;
+    const expMe = (await call("GET", "/auth/me", undefined, trialTok)).json?.data?.user;
+    check("after 7 days the status is EXPIRED and the account is restricted", expMe?.trialStatus === "EXPIRED" && expMe?.accessRestricted === true && expMe?.trialDaysLeft === null, expMe);
+    for (const path of ["/bookings", "/halls", "/customers", "/payments", "/reports/overview"]) {
+      const r = await call("GET", path, undefined, trialTok);
+      check(`expired owner can still VIEW ${path} -> 200`, r.status === 200, r);
+    }
+    const blockedCalls: [string, string, unknown][] = [
+      ["POST", "/bookings", { ...liveBody, eventDate: "2032-03-03" }],
+      ["PUT", `/bookings/${bkId}`, { customerName: "Changed" }],
+      ["PATCH", `/bookings/${bkId}/cancel`, { reason: "test", confirmed: true }],
+      ["DELETE", `/bookings/${bkId}`, undefined],
+      ["POST", "/payments", { bookingId: bkId, amount: 100, paymentMethod: "CASH" }],
+      ["POST", "/halls", { name: "New Hall" }],
+      ["PUT", `/halls/${tHall.id}`, { name: "Renamed" }],
+      ["POST", "/staff", { name: "More Staff", email: `more-${stamp}@example.test`, password: "StaffPass123", permissions: [] }],
+      ["POST", "/bookings/block-date", { hallId: tHall.id, date: "2032-04-04", reason: "x" }],
+    ];
+    for (const [m, path, body] of blockedCalls) {
+      const r = await call(m, path, body, trialTok);
+      check(`expired owner cannot ${m} ${path.replace(bkId, ":id").replace(tHall.id, ":id")} -> 403 TRIAL_EXPIRED`, r.status === 403 && r.json?.code === "TRIAL_EXPIRED", r);
+    }
+    const stBlocked = await call("POST", "/bookings", { ...liveBody, eventDate: "2032-05-05" }, staffTok);
+    check("the owner's staff are read-only too -> 403", stBlocked.status === 403 && stBlocked.json?.code === "TRIAL_EXPIRED", stBlocked);
+    check("staff can still view -> 200", (await call("GET", "/bookings", undefined, staffTok)).status === 200);
+    check("expired owner can still use /auth (profile) -> 200", (await call("PUT", "/auth/profile", { phone: "03005550000" }, trialTok)).status === 200);
+    const bkAfter = await prisma.booking.count({ where: { hall: { ownerId: trialUserId! } } });
+    check("NO data was deleted or changed (booking count unchanged)", bkAfter === bkBefore && bkAfter >= 2, { bkBefore, bkAfter });
+    const reLogin = await call("POST", "/auth/login", { email: tEmail, password: "TrialPass123" });
+    check("expired owner can still sign in", reLogin.status === 200 && reLogin.json?.data?.user?.accessRestricted === true, reLogin);
+    check("signing in after expiry does NOT restart the trial", reLogin.json?.data?.user?.trialEndsAt !== null && reLogin.json?.data?.user?.trialStatus === "EXPIRED", reLogin.json?.data?.user);
+    check("super admin is never restricted", (await call("GET", "/owners/summary", undefined, adminToken)).status === 200);
+
+    // ---- Super Admin lifetime access
+    check("an owner cannot grant lifetime access -> 403", (await call("PATCH", `/owners/${trialUserId}/lifetime-access`, { enabled: true }, ownerTok)).status === 403);
+    check("anonymous cannot grant lifetime access -> 401", (await call("PATCH", `/owners/${trialUserId}/lifetime-access`, { enabled: true })).status === 401);
+    check("missing ON/OFF value -> 400", (await call("PATCH", `/owners/${trialUserId}/lifetime-access`, {}, adminToken)).status === 400);
+    check("unknown owner -> 404", (await call("PATCH", `/owners/00000000-0000-0000-0000-000000000000/lifetime-access`, { enabled: true }, adminToken)).status === 404);
+    const lifeOn = await call("PATCH", `/owners/${trialUserId}/lifetime-access`, { enabled: true, notes: "JazzCash TXN 123456" }, adminToken);
+    const ow = lifeOn.json?.data?.owner;
+    check("super admin turns Lifetime Access ON -> 200", lifeOn.status === 200 && ow?.isLifetimeAccess === true && ow?.subscriptionStatus === "ACTIVATED", lifeOn);
+    check("grant records who, when and the payment reference", ow?.lifetimeGrantedBy === admin.id && !!ow?.lifetimeGrantedAt && ow?.lifetimeNotes === "JazzCash TXN 123456", ow);
+    const restored = await call("POST", "/bookings", { ...liveBody, eventDate: "2032-06-06", customerName: "After Payment" }, trialTok);
+    check("access is restored IMMEDIATELY (same session) -> booking created", restored.status === 201, restored);
+    check("staff regain full access immediately", (await call("POST", "/bookings", { ...liveBody, eventDate: "2032-06-07", customerName: "Staff After" }, staffTok)).status === 201);
+    check("owner can edit again -> 200", (await call("PUT", `/bookings/${bkId}`, { customerName: "Edited After Payment" }, trialTok)).status === 200);
+    const lme = (await call("GET", "/auth/me", undefined, trialTok)).json?.data?.user;
+    check("owner sees lifetime access, no restriction", lme?.isLifetimeAccess === true && lme?.accessRestricted === false, lme);
+    check("original trial dates are preserved", lme?.trialStartedAt === tu.trialStartedAt && lme?.trialEndsAt === expMe?.trialEndsAt, { lme, expMe });
+    const lrow = ((await call("GET", `/owners?search=${encodeURIComponent(tEmail)}`, undefined, adminToken)).json?.data?.owners || [])[0];
+    check("owner list shows hall, trial, subscription and lifetime state", lrow?.hallName === "Trial Hall" && lrow?.trialStatus === "EXPIRED" && lrow?.trialDurationDays === 7 && lrow?.subscriptionStatus === "ACTIVATED" && lrow?.isLifetimeAccess === true, lrow);
+    const reLogin2 = await call("POST", "/auth/login", { email: tEmail, password: "TrialPass123" });
+    check("signing in with lifetime access never restarts the trial", reLogin2.json?.data?.user?.trialStartedAt === tu.trialStartedAt, reLogin2.json?.data?.user);
+
+    const lifeOff = await call("PATCH", `/owners/${trialUserId}/lifetime-access`, { enabled: false }, adminToken);
+    check("super admin turns Lifetime Access OFF -> 200", lifeOff.status === 200 && lifeOff.json?.data?.owner?.isLifetimeAccess === false && lifeOff.json?.data?.owner?.subscriptionStatus === "NOT_ACTIVATED", lifeOff);
+    const offBlocked = await call("POST", "/bookings", { ...liveBody, eventDate: "2032-07-07" }, trialTok);
+    check("with it OFF and the trial expired the owner is read-only again", offBlocked.status === 403 && offBlocked.json?.code === "TRIAL_EXPIRED", offBlocked);
+    check("all data still intact after the toggle", (await prisma.booking.count({ where: { hall: { ownerId: trialUserId! } } })) >= bkAfter);
+    await call("PATCH", `/owners/${trialUserId}/lifetime-access`, { enabled: true, notes: "re-enabled" }, adminToken);
+    check("turning it ON again restores access once more", (await call("POST", "/bookings", { ...liveBody, eventDate: "2032-08-08", customerName: "Again" }, trialTok)).status === 201);
+
+    // a lifetime owner who never used the trial is never restricted and no trial starts
+    await call("PATCH", `/owners/${adminMadeId}/lifetime-access`, { enabled: true, notes: "paid upfront" }, adminToken);
+    const amLogin = await call("POST", "/auth/login", { email: `adminmade-${stamp}@example.test`, password: "AdminMade123" });
+    check("lifetime owner's first sign-in does not start a trial", amLogin.json?.data?.user?.trialStatus === "NOT_STARTED" && amLogin.json?.data?.user?.accessRestricted === false && amLogin.json?.data?.user?.trialEndsAt === null, amLogin.json?.data?.user);
   } finally {
     console.log("\n[cleanup] removing throwaway users");
-    const ids = [admin.id, ownerId, policyUserId, binOwnerId, trialUserId].filter(Boolean) as string[];
+    const ids = [admin.id, ownerId, policyUserId, binOwnerId, trialUserId, adminMadeId].filter(Boolean) as string[];
     await prisma.auditLog.deleteMany({
       where: { OR: [{ userId: { in: ids } }, { details: { path: ["ownerId"], equals: ownerId ?? "" } }] },
     });

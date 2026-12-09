@@ -47,3 +47,27 @@ export const hallApi = {
     return api.delete(`/halls/${id}`);
   },
 };
+
+/** Query keys that cache the owner's hall list; refresh them after a hall is created. */
+export const HALL_QUERY_KEYS = ["owner-halls-dropdown", "owner-halls-calendar", "owner-hall-single", "hall-availability"];
+
+/**
+ * A new owner has no hall record until they save Settings > Hall Profile, but bookings and blocked
+ * dates must belong to a hall. This returns the owner's hall id, creating a default one (named
+ * after their hall brand) the first time it is needed. Same defaults as the Hall Profile form.
+ */
+export async function ensureOwnerHall(hallName: string): Promise<string> {
+  const res = (await hallApi.getAll()) as { halls?: Hall[] };
+  const existing = res?.halls?.[0];
+  if (existing?.id) return existing.id;
+  const created = (await hallApi.create({
+    name: hallName.trim() || "My Hall",
+    city: "Peshawar",
+    area: "Chamkani",
+    address: "Main Venue Address",
+    capacity: 500,
+    priceWeekday: 150000,
+    priceWeekend: 180000,
+  })) as { hall: Hall };
+  return created.hall.id;
+}

@@ -110,6 +110,11 @@ instance.interceptors.response.use(
       }
     }
 
+    // The server refused a change because the free trial expired: tell the app so it can explain
+    if (status === 403 && error.response?.data?.code === "TRIAL_EXPIRED" && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("trial-expired", { detail: { message: error.response.data.message } }));
+    }
+
     return Promise.reject(formatApiError(error));
   }
 );

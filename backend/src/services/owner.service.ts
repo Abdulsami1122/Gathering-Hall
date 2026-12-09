@@ -2,6 +2,7 @@ import { prisma } from "../config/prisma.js";
 import { hashPassword } from "../utils/password.js";
 import { Role, OwnerStatus, Prisma } from "@prisma/client";
 import { settingsService } from "./settings.service.js";
+import { accessService, AccessInfo, TRIAL_DAYS } from "./access.service.js";
 import { ensureStaffSchema, getHiddenOwnerIds } from "../utils/staffSchema.js";
 
 function httpError(message: string, statusCode: number): Error {
@@ -62,6 +63,30 @@ export class OwnerService {
       recentlyActive,
       inactive: Math.max(0, active - recentlyActive),
     };
+  }
+
+  /** Trial / subscription fields shown in the Super Admin owner lists. */
+  private accessView(a?: AccessInfo) {
+    return {
+      trialStartedAt: a?.trialStartedAt ?? null,
+      trialEndsAt: a?.trialEndsAt ?? null,
+      trialStatus: a?.trialStatus ?? "NOT_STARTED",
+      trialDaysLeft: a?.trialDaysLeft ?? null,
+      trialDurationDays: TRIAL_DAYS,
+      isLifetimeAccess: a?.isLifetimeAccess ?? false,
+      subscriptionStatus: a?.isLifetimeAccess ? "ACTIVATED" : "NOT_ACTIVATED",
+      accessRestricted: a?.accessRestricted ?? false,
+      lifetimeGrantedAt: a?.lifetimeGrantedAt ?? null,
+      lifetimeGrantedBy: a?.lifetimeGrantedBy ?? null,
+      lifetimeNotes: a?.lifetimeNotes ?? null,
+    };
+  }
+
+  /** Super Admin turns Lifetime / All-Time Access on or off for one owner. */
+  async setLifetimeAccess(id: string, enabled: boolean, adminId: string, notes?: string | null) {
+    const owner = await this.findVisibleOwner(id);
+    const access = await accessService.setLifetimeAccess(owner.id, enabled, adminId, notes);
+    return { id: owner.id, name: owner.name, ...this.accessView(access) };
   }
 
   async createOwner(data: {
@@ -162,6 +187,7 @@ export class OwnerService {
           phone: true,
           status: true,
           createdAt: true,
+          halls: { take: 1, orderBy: { createdAt: "asc" }, select: { name: true } },
           _count: {
             select: {
               halls: true,
@@ -173,12 +199,7 @@ export class OwnerService {
 
     // Booking count + last login for each owner
     const lastLogins = await this.getLastLoginMap(owners.map((o) => o.id));
-    const trialRows = owners.length
-      ? await prisma.$queryRaw<{ id: string; trialEndsAt: Date | null }[]>`
-          SELECT id, "trialEndsAt" FROM "users" WHERE id = ANY(${owners.map((o) => o.id)}::text[])
-        `
-      : [];
-    const trialMap = new Map(trialRows.map((r) => [r.id, r.trialEndsAt]));
+    const accessMap = await accessService.getAccessMap(owners.map((o) => o.id));
     const ownersWithStats = await Promise.all(
       owners.map(async (o) => {
         const totalBookings = await prisma.booking.count({
@@ -192,7 +213,8 @@ export class OwnerService {
           lastLoginAt,
           isNew: Date.now() - o.createdAt.getTime() < NEW_SIGNUP_WINDOW_MS,
           isRecentlyActive: !!lastLoginAt && Date.now() - lastLoginAt.getTime() < ACTIVE_WINDOW_MS,
-          trialEndsAt: trialMap.get(o.id) ?? null,
+          hallName: o.halls?.[0]?.name ?? null,
+          ...this.accessView(accessMap.get(o.id)),
         };
       })
     );

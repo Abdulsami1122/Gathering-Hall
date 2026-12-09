@@ -37,10 +37,21 @@ export async function ensureStaffSchema(): Promise<void> {
     await prisma.$executeRawUnsafe(`
       ALTER TABLE "users"
       ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "trialStartedAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "trialEndsAt" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "isLifetimeAccess" BOOLEAN NOT NULL DEFAULT false,
+      ADD COLUMN IF NOT EXISTS "lifetimeGrantedAt" TIMESTAMP(3),
+      ADD COLUMN IF NOT EXISTS "lifetimeGrantedBy" TEXT,
+      ADD COLUMN IF NOT EXISTS "lifetimeNotes" TEXT,
       ADD COLUMN IF NOT EXISTS "trialReminderSentAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "trialExpiredSentAt" TIMESTAMP(3),
       ADD COLUMN IF NOT EXISTS "deletedPrevStatus" TEXT
+    `);
+
+    // A trial that already has an end date started exactly 7 days before it ends (idempotent)
+    await prisma.$executeRawUnsafe(`
+      UPDATE "users" SET "trialStartedAt" = "trialEndsAt" - INTERVAL '7 days'
+      WHERE "trialEndsAt" IS NOT NULL AND "trialStartedAt" IS NULL
     `);
 
     await prisma.$executeRawUnsafe(`

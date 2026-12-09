@@ -19,9 +19,8 @@ async function supportContacts(): Promise<SupportContacts | undefined> {
 }
 
 /**
- * Right after a new owner account is created:
- *  - the owner gets "Welcome, your 7-day free trial has started" (when on a trial)
- *  - the Super Admin gets "New owner signed up"
+ * Right after a new owner account is created the Super Admin gets "New owner signed up".
+ * (The owner's welcome / trial-started email goes out at their first sign-in, when the trial begins.)
  * Runs in the background: registration never waits for, or fails because of, email.
  */
 export function sendSignupEmails(user: {
@@ -34,15 +33,21 @@ export function sendSignupEmails(user: {
 }): void {
   void (async () => {
     const support = await supportContacts();
-    if (user.trialEndsAt) {
-      const m = trialWelcomeEmail(user.name, user.trialEndsAt, support);
-      sendMailInBackground({ to: user.email, ...m, template: "TRIAL_WELCOME", userId: user.id });
-    }
+    void support;
     const admin = adminNotifyAddress();
     if (admin) {
       const a = adminNewSignupEmail(user);
       sendMailInBackground({ to: admin, ...a, template: "ADMIN_NEW_SIGNUP", userId: user.id });
     }
+  })();
+}
+
+/** The owner's first sign-in just started their 7-day trial: send the welcome / trial-started email. */
+export function sendTrialStartedEmail(user: { id: string; name: string; email: string; trialEndsAt: Date }): void {
+  void (async () => {
+    const support = await supportContacts();
+    const m = trialWelcomeEmail(user.name, user.trialEndsAt, support);
+    sendMailInBackground({ to: user.email, ...m, template: "TRIAL_WELCOME", userId: user.id });
   })();
 }
 
@@ -74,6 +79,7 @@ export async function runTrialEmailSweep(opts?: {
       AND "trialExpiredSentAt" IS NULL
       AND "trialEndsAt" <= (NOW() AT TIME ZONE 'UTC')
       AND "deletedAt" IS NULL
+      AND COALESCE("isLifetimeAccess", false) = false
       AND status = 'APPROVED'::"OwnerStatus"
       AND COALESCE("isStaff", false) = false
   `;
@@ -99,6 +105,7 @@ export async function runTrialEmailSweep(opts?: {
       AND "trialEndsAt" > (NOW() AT TIME ZONE 'UTC')
       AND "trialEndsAt" <= (NOW() AT TIME ZONE 'UTC') + INTERVAL '24 hours'
       AND "deletedAt" IS NULL
+      AND COALESCE("isLifetimeAccess", false) = false
       AND status = 'APPROVED'::"OwnerStatus"
       AND COALESCE("isStaff", false) = false
   `;

@@ -13,7 +13,14 @@ export interface User {
   isActive?: boolean;
   hallId?: string | null;
   hallName?: string | null;
+  /** Free trial / lifetime access (for staff: their hall owner's). Dates are ISO strings. */
+  trialStartedAt?: string | null;
   trialEndsAt?: string | null;
+  trialStatus?: "NOT_STARTED" | "ACTIVE" | "EXPIRED";
+  trialDaysLeft?: number | null;
+  isLifetimeAccess?: boolean;
+  /** Trial expired and no lifetime access: the account is read-only. */
+  accessRestricted?: boolean;
   createdAt: string;
 }
 
