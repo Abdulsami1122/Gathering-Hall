@@ -2301,7 +2301,7 @@ export default function OwnerBookingsPage() {
                 <span className="text-xs text-emerald-800 font-semibold uppercase tracking-wider block">
                   {receiptPayment.payment ? "Installment Received" : "Total Advance Received"}
                 </span>
-                <span className="text-2xl font-serif font-bold text-emerald-900 block mt-1">
+                <span className="text-2xl font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-emerald-900 block mt-1">
                   PKR{" "}
                   {Number(
                     receiptPayment.payment

@@ -231,68 +231,68 @@ export default function OwnerCustomersPage() {
       {/* ============================================================== */}
       {/* 2. UNIFIED 6-METRIC KPI CARD                                   */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 grid grid-cols-2 lg:grid-cols-6 divide-y lg:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 lg:px-2 lg:py-3 grid grid-cols-2 lg:grid-cols-6 divide-y lg:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
         {/* Col 1: Total Clients */}
-        <div className="lg:pr-3">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
+        <div className="min-w-0 lg:px-3 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#7a6f60]">
             TOTAL CLIENTS
           </span>
-          <p className="font-serif text-2xl sm:text-3xl text-[#1f2421] font-normal mt-1.5">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-[#1f2421] mt-1.5 lg:mt-1">
             {totalCustomers}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Registered accounts</p>
         </div>
 
         {/* Col 2: Total Booking Amount */}
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#7a6f60]">
             TOTAL BOOKING AMOUNT
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-[#1f2421] font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-xl lg:text-base xl:text-lg 2xl:text-2xl text-[#1f2421] mt-1.5 lg:mt-1">
             PKR {totalBilledAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Gross agreed bookings</p>
         </div>
 
         {/* Col 3: Total Paid */}
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-emerald-800">
             TOTAL PAID
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-emerald-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-xl lg:text-base xl:text-lg 2xl:text-2xl text-emerald-800 mt-1.5 lg:mt-1">
             PKR {totalPaidAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Verified cash & bank</p>
         </div>
 
         {/* Col 4: Total Waived */}
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-amber-800">
             TOTAL WAIVED
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-amber-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-xl lg:text-base xl:text-lg 2xl:text-2xl text-amber-800 mt-1.5 lg:mt-1">
             PKR {totalWaivedAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Discounts / waivers</p>
         </div>
 
         {/* Col 5: Total Refunded */}
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-sky-800">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-sky-800">
             TOTAL REFUNDED
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-sky-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-xl lg:text-base xl:text-lg 2xl:text-2xl text-sky-800 mt-1.5 lg:mt-1">
             PKR {totalRefundedAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Completed refunds</p>
         </div>
 
         {/* Col 6: Balance Due */}
-        <div className="lg:pl-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#c28e36]">
             BALANCE DUE
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-[#c28e36] font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-xl lg:text-base xl:text-lg 2xl:text-2xl text-[#c28e36] mt-1.5 lg:mt-1">
             PKR {totalRemainingAgg.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">Pending receivable</p>
@@ -763,12 +763,12 @@ export default function OwnerCustomersPage() {
                   </div>
 
                   {/* Financial Statement Bar */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4 rounded-xl bg-[#1e382b] text-white">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
                         Total Booking Amount
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl mt-0.5 tabular-nums">
+                      <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-lg mt-0.5">
                         PKR {activeGrossBilled.toLocaleString()}
                       </p>
                     </div>
@@ -776,7 +776,7 @@ export default function OwnerCustomersPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-white/70">
                         Total Paid
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-emerald-300 mt-0.5 tabular-nums">
+                      <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-lg text-emerald-300 mt-0.5">
                         PKR {activePaidTotal.toLocaleString()}
                       </p>
                     </div>
@@ -784,7 +784,7 @@ export default function OwnerCustomersPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
                         Total Waived
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-amber-300 mt-0.5 tabular-nums">
+                      <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-lg text-amber-300 mt-0.5">
                         PKR {activeWaivedTotal.toLocaleString()}
                       </p>
                     </div>
@@ -792,7 +792,7 @@ export default function OwnerCustomersPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
                         Total Refunded
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-sky-200 mt-0.5 tabular-nums">
+                      <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-lg text-sky-200 mt-0.5">
                         PKR {activeRefundedTotal.toLocaleString()}
                       </p>
                     </div>
@@ -800,7 +800,7 @@ export default function OwnerCustomersPage() {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
                         Balance Due
                       </span>
-                      <p className="font-serif text-xl sm:text-2xl text-[#c28e36] mt-0.5 tabular-nums">
+                      <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-base sm:text-lg text-[#c28e36] mt-0.5">
                         PKR {activeRemainingTotal.toLocaleString()}
                       </p>
                     </div>

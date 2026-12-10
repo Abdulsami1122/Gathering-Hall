@@ -158,12 +158,12 @@ export default function OwnerReportsPage() {
       {/* ============================================================== */}
       {/* 2. UNIFIED 6-METRIC FINANCIAL SUMMARY CARD                     */}
       {/* ============================================================== */}
-      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 divide-y sm:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
-        <div className="lg:pr-3">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60]">
+      <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-5 sm:p-6 lg:px-2 lg:py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 divide-y sm:divide-y-0 lg:divide-x divide-[#e5ded4] gap-4 lg:gap-0 shadow-2xs">
+        <div className="min-w-0 lg:px-3 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#7a6f60]">
             GROSS BOOKING AMOUNT
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-[#1f2421] font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-[#1f2421] mt-1.5 lg:mt-1">
             PKR {totalGrossRevenue.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">
@@ -171,11 +171,11 @@ export default function OwnerReportsPage() {
           </p>
         </div>
 
-        <div className="lg:px-3 pt-3 sm:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+        <div className="min-w-0 lg:px-3 pt-3 sm:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-emerald-800">
             ACTUAL PAYMENTS RECEIVED
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-emerald-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-emerald-800 mt-1.5 lg:mt-1">
             PKR {totalCollected.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">
@@ -183,11 +183,11 @@ export default function OwnerReportsPage() {
           </p>
         </div>
 
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-amber-800">
             TOTAL WAIVED AMOUNT
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-amber-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-amber-800 mt-1.5 lg:mt-1">
             PKR {totalWaived.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">
@@ -195,11 +195,11 @@ export default function OwnerReportsPage() {
           </p>
         </div>
 
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-sky-800">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-sky-800">
             TOTAL REFUNDED AMOUNT
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-sky-800 font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-sky-800 mt-1.5 lg:mt-1">
             PKR {totalRefunded.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">
@@ -207,11 +207,11 @@ export default function OwnerReportsPage() {
           </p>
         </div>
 
-        <div className="lg:px-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#1e382b]">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#1e382b]">
             NET INCOME
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-[#1e382b] font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-[#1e382b] mt-1.5 lg:mt-1">
             PKR {netIncome.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">
@@ -219,11 +219,11 @@ export default function OwnerReportsPage() {
           </p>
         </div>
 
-        <div className="lg:pl-3 pt-3 lg:pt-0">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[#c28e36]">
+        <div className="min-w-0 lg:px-3 pt-3 lg:pt-0 lg:pt-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider lg:tracking-normal lg:block lg:leading-tight lg:min-h-[2.5em] 2xl:min-h-0 text-[#c28e36]">
             OUTSTANDING BALANCE
           </span>
-          <p className="font-serif text-xl sm:text-2xl text-[#c28e36] font-normal mt-1.5 tabular-nums">
+          <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-base xl:text-lg 2xl:text-2xl text-[#c28e36] mt-1.5 lg:mt-1">
             PKR {remainingPayments.toLocaleString()}
           </p>
           <p className="text-[11px] text-[#7a6f60] font-normal mt-1">

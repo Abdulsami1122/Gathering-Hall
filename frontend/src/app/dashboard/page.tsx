@@ -309,7 +309,7 @@ export default function OwnerOverviewPage() {
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#7a6f60] block">
                   Total Booking Amount
                 </span>
-                <span className="font-serif text-xl sm:text-2xl text-[#1f2421] font-normal leading-none">
+                <span className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl text-[#1f2421] leading-none">
                   PKR {totalBookingAmount.toLocaleString()}
                 </span>
               </div>
@@ -434,7 +434,7 @@ export default function OwnerOverviewPage() {
               <p className="text-[11px] text-[#7a6f60] font-normal mt-0.5">Managed Venue (Hall Profile)</p>
             </div>
             <div className="pt-2.5 sm:pt-0 sm:pl-5 min-w-0">
-              <p className="font-serif text-lg sm:text-xl text-[#1f2421] font-normal leading-tight">
+              <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-lg sm:text-xl text-[#1f2421] leading-tight">
                 {activeBasis === "created" && hasDateFilter ? createdCountInRange : data.totalBookings || 0}
               </p>
               <p className="text-[11px] text-[#7a6f60] font-normal mt-0.5">

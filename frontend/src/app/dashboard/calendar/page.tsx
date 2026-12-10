@@ -1501,13 +1501,13 @@ export default function AvailabilityCalendarPage() {
           <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] overflow-hidden shadow-2xs divide-y divide-[#e5ded4] w-full shrink-0">
             <div className="grid grid-cols-2 divide-x divide-[#e5ded4]">
               <div className="p-3 sm:p-3.5 lg:px-2.5 lg:py-1.5">
-                <div className="font-serif text-xl sm:text-2xl lg:text-lg font-normal text-[#1f2421] leading-tight">
+                <div className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-lg text-[#1f2421] leading-tight">
                   {monthStats.availableDays}
                 </div>
                 <p className="text-[11px] lg:text-[10px] text-[#7a7368] font-medium leading-tight mt-0.5">Available days</p>
               </div>
               <div className="p-3 sm:p-3.5 lg:px-2.5 lg:py-1.5">
-                <div className="font-serif text-xl sm:text-2xl lg:text-lg font-normal text-[#1f2421] leading-tight">
+                <div className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-lg text-[#1f2421] leading-tight">
                   {monthStats.bookedDays}
                 </div>
                 <p className="text-[11px] lg:text-[10px] text-[#7a7368] font-medium leading-tight mt-0.5">Booked</p>
@@ -1515,13 +1515,13 @@ export default function AvailabilityCalendarPage() {
             </div>
             <div className="grid grid-cols-2 divide-x divide-[#e5ded4]">
               <div className="p-3 sm:p-3.5 lg:px-2.5 lg:py-1.5">
-                <div className="font-serif text-xl sm:text-2xl lg:text-lg font-normal text-[#1f2421] leading-tight">
+                <div className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-lg text-[#1f2421] leading-tight">
                   {monthStats.holdDays}
                 </div>
                 <p className="text-[11px] lg:text-[10px] text-[#7a7368] font-medium leading-tight mt-0.5">On hold</p>
               </div>
               <div className="p-3 sm:p-3.5 lg:px-2.5 lg:py-1.5">
-                <div className="font-serif text-xl sm:text-2xl lg:text-lg font-normal text-[#1f2421] leading-tight">
+                <div className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xl sm:text-2xl lg:text-lg text-[#1f2421] leading-tight">
                   {monthStats.blockedDays}
                 </div>
                 <p className="text-[11px] lg:text-[10px] text-[#7a7368] font-medium leading-tight mt-0.5">Blocked</p>
@@ -2027,19 +2027,19 @@ export default function AvailabilityCalendarPage() {
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
                     <span className="text-[10px] text-[#7a7368] font-medium block">Total Agreed</span>
-                    <p className="font-serif text-xs sm:text-sm font-bold text-[#1f2421] mt-0.5">
+                    <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xs sm:text-sm text-[#1f2421] mt-0.5">
                       PKR {Number(fullBookingData?.totalAmount ?? viewBookingEvent.totalAmount ?? 0).toLocaleString()}
                     </p>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
                     <span className="text-[10px] text-[#7a7368] font-medium block">Advance Paid</span>
-                    <p className="font-serif text-xs sm:text-sm font-bold text-[#1e382b] mt-0.5">
+                    <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xs sm:text-sm text-[#1e382b] mt-0.5">
                       PKR {Number(fullBookingData?.advanceAmount ?? viewBookingEvent.advanceAmount ?? 0).toLocaleString()}
                     </p>
                   </div>
                   <div className="p-2 rounded-lg bg-white border border-[#e5ded4]/80">
                     <span className="text-[10px] text-[#7a7368] font-medium block">Remaining Due</span>
-                    <p className="font-serif text-xs sm:text-sm font-bold text-[#991b1b] mt-0.5">
+                    <p className="font-sans font-semibold tracking-tight tabular-nums whitespace-nowrap text-xs sm:text-sm text-[#991b1b] mt-0.5">
                       PKR {(
                         fullBookingData?.remainingAmount ??
                         viewBookingEvent.remainingAmount ??
