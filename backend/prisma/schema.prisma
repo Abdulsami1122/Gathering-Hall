@@ -39,6 +39,9 @@ enum EventType {
   BARAT
   WALIMA
   MEHNDI
+  ENGAGEMENT
+  PARTY
+  CORPORATE
   OTHER
 }
 

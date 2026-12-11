@@ -23,6 +23,7 @@ import { hallApi, Hall, ensureOwnerHall, HALL_QUERY_KEYS } from "@/services/api/
 import { bookingApi, CalendarAvailabilityEvent } from "@/services/api/booking.api";
 import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
+import { BOOKING_EVENT_TYPES, formatEventTypeLabel } from "@/lib/event-types";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
@@ -1651,12 +1652,11 @@ export default function AvailabilityCalendarPage() {
                 onChange={(e) => setBookingForm({ ...bookingForm, eventType: e.target.value })}
                 className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1e382b] focus:outline-none"
               >
-                <option value="BARAT">Barat</option>
-                <option value="WALIMA">Walima</option>
-                <option value="MEHNDI">Mehndi</option>
-                <option value="ENGAGEMENT">Engagement</option>
-                <option value="CORPORATE">Corporate</option>
-                <option value="OTHER">Other</option>
+                {BOOKING_EVENT_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
               </select>
             </div>
             <div>
@@ -1979,8 +1979,10 @@ export default function AvailabilityCalendarPage() {
                   </div>
                   <div>
                     <span className="text-[10px] text-[#7a7368] font-medium block">Event Type</span>
-                    <p className="font-semibold text-[#1f2421] mt-0.5 uppercase tracking-wide">
-                      {fullBookingData?.eventType || "Wedding / Barat"}
+                    <p className="font-semibold text-[#1f2421] mt-0.5 tracking-wide">
+                      {formatEventTypeLabel(
+                        fullBookingData?.eventType || viewBookingEvent?.eventType || "BARAT"
+                      )}
                     </p>
                   </div>
                 </div>

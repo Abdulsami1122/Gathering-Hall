@@ -8,7 +8,7 @@ export interface Booking {
   customerName: string;
   customerPhone: string;
   eventDate: string;
-  eventType: "BARAT" | "WALIMA" | "MEHNDI" | "OTHER";
+  eventType: "BARAT" | "WALIMA" | "MEHNDI" | "ENGAGEMENT" | "PARTY" | "CORPORATE" | "OTHER";
   status: "HOLD" | "CONFIRMED" | "CANCELLED" | "BLOCKED" | "EXPIRED";
   totalAmount: number;
   totalBookingAmount?: number;
@@ -49,6 +49,7 @@ export interface CalendarAvailabilityEvent {
   start: string;
   end: string;
   status: "HOLD" | "CONFIRMED" | "BLOCKED" | "AVAILABLE";
+  eventType?: string;
   session?: "DAY" | "NIGHT";
   color: "GREEN" | "RED" | "YELLOW" | "BLACK";
   bookingNumber?: string;

@@ -10,6 +10,7 @@ import { notifyTrialExpired } from "@/lib/trial";
 import { Modal } from "@/components/ui/modal";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { computeBookingFinancials } from "@/lib/financials";
+import { BOOKING_EVENT_TYPES, formatEventTypeLabel } from "@/lib/event-types";
 import { downloadReceiptPdf } from "@/lib/receipt-pdf";
 import { getKarachiToday } from "@/lib/karachiDate";
 import { useAuth, getSessionHoursLabel } from "@/context/auth-context";
@@ -277,6 +278,7 @@ export default function OwnerBookingsPage() {
         b.hall?.name || hallDisplayName,
         b.eventDate,
         b.eventType,
+        formatEventTypeLabel(b.eventType),
         b.status,
         sessionLabel,
         fin.paymentStatus,
@@ -2498,7 +2500,9 @@ export default function OwnerBookingsPage() {
                 </div>
                 <div>
                   <span className="text-[#7a6f60] font-medium">Event Type</span>
-                  <p className="font-bold text-[#1f2421] mt-0.5">{selectedBooking.eventType}</p>
+                  <p className="font-bold text-[#1f2421] mt-0.5">
+                    {formatEventTypeLabel(selectedBooking.eventType)}
+                  </p>
                 </div>
                 <div>
                   <span className="text-[#7a6f60] font-medium">Booking Session</span>
@@ -2870,10 +2874,11 @@ export default function OwnerBookingsPage() {
                   onChange={(e) => setBookingForm({ ...bookingForm, eventType: e.target.value })}
                   className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3 py-2 text-xs text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
                 >
-                  <option value="BARAT">Barat</option>
-                  <option value="WALIMA">Walima</option>
-                  <option value="MEHNDI">Mehndi</option>
-                  <option value="OTHER">Other / Corporate</option>
+                  {BOOKING_EVENT_TYPES.map((type) => (
+                    <option key={type.value} value={type.value}>
+                      {type.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -3257,10 +3262,11 @@ export default function OwnerBookingsPage() {
                       onChange={(e) => setEditForm((prev) => ({ ...prev, eventType: e.target.value }))}
                       className="w-full rounded-xl border border-[#d6cec3] bg-white px-3 py-2 text-xs font-semibold text-[#1f2421] focus:border-[#1e382b] focus:outline-none"
                     >
-                      <option value="BARAT">Barat</option>
-                      <option value="WALIMA">Walima</option>
-                      <option value="MEHNDI">Mehndi</option>
-                      <option value="OTHER">Other Event</option>
+                      {BOOKING_EVENT_TYPES.map((type) => (
+                        <option key={type.value} value={type.value}>
+                          {type.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>

@@ -11,6 +11,7 @@ import {
 } from "../utils/karachiDate.js";
 import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
 import { getHiddenOwnerIds } from "../utils/staffSchema.js";
+import { getEventTypeLabelsByBookingIds } from "../utils/eventTypes.js";
 import { refundService } from "./refund.service.js";
 
 export class ReportService {
@@ -375,7 +376,7 @@ export class ReportService {
         include: { hall: { select: { name: true } } },
       });
 
-      const upcomingEvents = await prisma.booking.findMany({
+      const upcomingEventsRaw = await prisma.booking.findMany({
         where: {
           hall: { ownerId },
           eventDate: eventDateFilter || { gte: today },
@@ -386,6 +387,29 @@ export class ReportService {
         orderBy: { eventDate: "asc" },
         include: { hall: { select: { name: true } } },
       });
+
+      const overviewBookingIds = Array.from(
+        new Set([
+          ...mappedCreatedBookings.map((b) => b.id),
+          ...recentBookings.map((b) => b.id),
+          ...upcomingEventsRaw.map((b) => b.id),
+        ])
+      );
+      const eventTypeLabelMap = await getEventTypeLabelsByBookingIds(overviewBookingIds);
+
+      for (const cb of mappedCreatedBookings) {
+        cb.eventType = (eventTypeLabelMap[cb.id] || cb.eventType) as any;
+      }
+
+      const upcomingEvents = upcomingEventsRaw.map((b) => ({
+        ...b,
+        eventType: eventTypeLabelMap[b.id] || b.eventType,
+      }));
+
+      const recentBookingsWithTypes = recentBookings.map((b) => ({
+        ...b,
+        eventType: eventTypeLabelMap[b.id] || b.eventType,
+      }));
 
       return {
         role: Role.HALL_OWNER,
@@ -407,7 +431,7 @@ export class ReportService {
         cashActivity,
         createdActivity,
         monthlyChart,
-        recentBookings,
+        recentBookings: recentBookingsWithTypes,
         upcomingEvents,
       };
     }

@@ -3,6 +3,7 @@ import { Prisma, PaymentStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
 import { computeAccountStatus, computeBookingFinancials } from "../utils/financials.js";
 import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
+import { getEventTypeLabelsByBookingIds } from "../utils/eventTypes.js";
 import { refundService } from "./refund.service.js";
 
 export class CustomerService {
@@ -191,9 +192,10 @@ export class CustomerService {
       throw new Error("Access denied: You do not have permission to view this customer.");
     }
 
-    const refundsMap = await refundService.getRefundsByBookingIds(
-      customer.bookings.map((b) => b.id)
-    );
+    const [refundsMap, eventTypeLabelMap] = await Promise.all([
+      refundService.getRefundsByBookingIds(customer.bookings.map((b) => b.id)),
+      getEventTypeLabelsByBookingIds(customer.bookings.map((b) => b.id)),
+    ]);
 
     // Calculate customer ledger totals (Total Booking, Total Paid, Total Waived, Total Refunded, Balance Due)
     let totalGrossBilled = 0;
@@ -264,6 +266,7 @@ export class CustomerService {
 
       return {
         ...b,
+        eventType: eventTypeLabelMap[b.id] || b.eventType,
         refunds: bookingRefunds,
         totalBookingAmount: fin.totalBookingAmount,
         totalPaid: fin.totalPaid,

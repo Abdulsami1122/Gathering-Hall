@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { EventType, BookingStatus } from "@prisma/client";
+import { ALL_EVENT_TYPES } from "../utils/eventTypes.js";
 
 export const createBookingSchema = z.object({
   hallId: z.string().uuid("Valid Hall ID required"),
@@ -8,7 +8,7 @@ export const createBookingSchema = z.object({
   customerEmail: z.string().email().optional().nullable().or(z.literal("")),
   customerAddress: z.string().optional().nullable(),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Event date must be in YYYY-MM-DD format"),
-  eventType: z.nativeEnum(EventType).default(EventType.BARAT),
+  eventType: z.enum(ALL_EVENT_TYPES).default("BARAT"),
   status: z.enum(["HOLD", "CONFIRMED"]).default("HOLD"),
   totalAmount: z.coerce.number().positive("Total amount must be greater than zero"),
   advanceAmount: z.coerce.number().min(0, "Advance amount cannot be negative").default(0),
@@ -22,7 +22,7 @@ export const createBookingSchema = z.object({
 export const updateBookingSchema = z.object({
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Event date must be YYYY-MM-DD").optional(),
   session: z.enum(["DAY", "NIGHT"]).optional(),
-  eventType: z.nativeEnum(EventType).optional(),
+  eventType: z.enum(ALL_EVENT_TYPES).optional(),
   totalAmount: z.coerce.number().positive("Total booking amount must be greater than zero").optional(),
   customerName: z.string().trim().min(2, "Customer name must be at least 2 characters").optional(),
   customerPhone: z.string().trim().min(7, "Customer phone must be at least 7 characters").optional(),

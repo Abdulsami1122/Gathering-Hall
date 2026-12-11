@@ -1,5 +1,5 @@
 import { prisma } from "../config/prisma.js";
-import { BookingStatus, EventType, PaymentMethod, PaymentStatus, Prisma, HallStatus } from "@prisma/client";
+import { BookingStatus, PaymentMethod, PaymentStatus, Prisma, HallStatus } from "@prisma/client";
 import { AuthPayload } from "../types/user.types.js";
 import { computeBookingFinancials } from "../utils/financials.js";
 import { refundService } from "./refund.service.js";
@@ -10,6 +10,11 @@ import {
   karachiStartOfDay,
 } from "../utils/karachiDate.js";
 import { getEffectiveOwnerId, isOwnerOrStaff } from "../utils/permissions.js";
+import {
+  getEventTypeLabelsByBookingIds,
+  saveEventTypeLabel,
+  toPrismaEventType,
+} from "../utils/eventTypes.js";
 
 export class BookingService {
   /**
@@ -29,7 +34,7 @@ export class BookingService {
       customerEmail?: string | null;
       customerAddress?: string | null;
       eventDate: string; // "YYYY-MM-DD"
-      eventType?: EventType;
+      eventType?: string;
       status?: "HOLD" | "CONFIRMED";
       totalAmount: number;
       advanceAmount?: number;
@@ -175,6 +180,7 @@ export class BookingService {
 
       // 4. Create Booking
       const bookingNumber = this.generateBookingNumber();
+      const requestedEventType = data.eventType || "BARAT";
       const newBooking = await tx.booking.create({
         data: {
           bookingNumber,
@@ -183,7 +189,7 @@ export class BookingService {
           customerName: customer.name,
           customerPhone: customer.phone,
           eventDate: data.eventDate,
-          eventType: data.eventType || EventType.BARAT,
+          eventType: toPrismaEventType(requestedEventType),
           status: bookingStatus,
           totalAmount: total,
           advanceAmount: advance,
@@ -226,6 +232,8 @@ export class BookingService {
       return newBooking;
     });
 
+    await saveEventTypeLabel(booking.id, data.eventType || "BARAT");
+
     await prisma.auditLog.create({
       data: {
         userId: user.userId,
@@ -234,9 +242,10 @@ export class BookingService {
       },
     });
 
-    const [refundsMap, cancelMetaMap] = await Promise.all([
+    const [refundsMap, cancelMetaMap, eventTypeLabelMap] = await Promise.all([
       refundService.getRefundsByBookingIds([booking.id]),
       refundService.getCancellationMetaByBookingIds([booking.id]),
+      getEventTypeLabelsByBookingIds([booking.id]),
     ]);
     const refunds = refundsMap[booking.id] || [];
     const cancelMeta = cancelMetaMap[booking.id];
@@ -244,6 +253,7 @@ export class BookingService {
     const fin = computeBookingFinancials({ ...booking, refunds });
     return {
       ...booking,
+      eventType: eventTypeLabelMap[booking.id] || booking.eventType,
       refunds,
       cancellationReason: cancelMeta?.cancellationReason || null,
       cancelledAt: cancelMeta?.cancelledAt || null,
@@ -527,9 +537,10 @@ export class BookingService {
       });
 
       const bookingIds = bookings.map((b) => b.id);
-      const [refundsMap, cancelMetaMap] = await Promise.all([
+      const [refundsMap, cancelMetaMap, eventTypeLabelMap] = await Promise.all([
         refundService.getRefundsByBookingIds(bookingIds),
         refundService.getCancellationMetaByBookingIds(bookingIds),
+        getEventTypeLabelsByBookingIds(bookingIds),
       ]);
 
       const enrichedBookings = bookings.map((b) => {
@@ -538,6 +549,7 @@ export class BookingService {
         const fin = computeBookingFinancials({ ...b, refunds });
         return {
           ...b,
+          eventType: eventTypeLabelMap[b.id] || b.eventType,
           refunds,
           cancellationReason: cancelMeta?.cancellationReason || null,
           cancelledAt: cancelMeta?.cancelledAt || null,
@@ -641,9 +653,10 @@ export class BookingService {
       throw new Error("Access denied: You do not own the hall for this booking.");
     }
 
-    const [refundsMap, cancelMetaMap] = await Promise.all([
+    const [refundsMap, cancelMetaMap, eventTypeLabelMap] = await Promise.all([
       refundService.getRefundsByBookingIds([booking.id]),
       refundService.getCancellationMetaByBookingIds([booking.id]),
+      getEventTypeLabelsByBookingIds([booking.id]),
     ]);
     const refunds = refundsMap[booking.id] || [];
     const cancelMeta = cancelMetaMap[booking.id];
@@ -651,6 +664,7 @@ export class BookingService {
     const fin = computeBookingFinancials({ ...booking, refunds });
     return {
       ...booking,
+      eventType: eventTypeLabelMap[booking.id] || booking.eventType,
       refunds,
       cancellationReason: cancelMeta?.cancellationReason || null,
       cancelledAt: cancelMeta?.cancelledAt || null,
@@ -674,7 +688,7 @@ export class BookingService {
     data: {
       eventDate?: string;
       session?: "DAY" | "NIGHT";
-      eventType?: EventType;
+      eventType?: string;
       totalAmount?: number;
       customerName?: string;
       customerPhone?: string;
@@ -804,7 +818,9 @@ export class BookingService {
       data.customerAddress !== undefined
         ? data.customerAddress?.trim() || null
         : existing.customer?.address || null;
-    const nextEventType = data.eventType || existing.eventType;
+    const existingLabelMap = await getEventTypeLabelsByBookingIds([id]);
+    const oldEventType = existingLabelMap[id] || existing.eventType;
+    const nextEventType = data.eventType || oldEventType;
 
     // HOLD and CONFIRMED both occupy the date, so switching needs no new availability check
     const nextStatus = data.status ?? (existing.status as "HOLD" | "CONFIRMED");
@@ -820,8 +836,8 @@ export class BookingService {
     if (targetSession !== oldSession) {
       changes.session = { old: oldSession, new: targetSession };
     }
-    if (nextEventType !== existing.eventType) {
-      changes.eventType = { old: existing.eventType, new: nextEventType };
+    if (nextEventType !== oldEventType) {
+      changes.eventType = { old: oldEventType, new: nextEventType };
     }
     if (nextCustomerName !== existing.customerName) {
       changes.customerName = { old: existing.customerName, new: nextCustomerName };
@@ -846,7 +862,8 @@ export class BookingService {
     }
 
     if (Object.keys(changes).length === 0) {
-      return this.getBookingById(id, user);
+      await saveEventTypeLabel(id, nextEventType);
+    return this.getBookingById(id, user);
     }
 
     const newRemaining = Math.max(0, newTotal - actualPaid - currentWaived);
@@ -903,7 +920,7 @@ export class BookingService {
           customerName: nextCustomerName,
           customerPhone: nextCustomerPhone,
           eventDate: targetDate,
-          eventType: nextEventType,
+          eventType: toPrismaEventType(nextEventType),
           totalAmount: newTotal,
           remainingAmount: newRemaining,
           commissionAmount,
@@ -948,6 +965,7 @@ export class BookingService {
       });
     });
 
+    await saveEventTypeLabel(id, nextEventType);
     return this.getBookingById(id, user);
   }
 
@@ -1307,6 +1325,7 @@ export class BookingService {
     });
 
     // Map bookings to calendar events with explicit session
+    const eventTypeLabelMap = await getEventTypeLabelsByBookingIds(activeBookings.map((b) => b.id));
     const bookingEvents = activeBookings.map((b) => {
       const session: "DAY" | "NIGHT" = b.notes?.includes("[SESSION:NIGHT]") ? "NIGHT" : "DAY";
       const icon = session === "NIGHT" ? "🌙 Night" : "☀️ Day";
@@ -1317,6 +1336,7 @@ export class BookingService {
         start: b.eventDate,
         end: b.eventDate,
         status: b.status,
+        eventType: eventTypeLabelMap[b.id] || b.eventType,
         session,
         color: b.status === "CONFIRMED" ? "RED" : "YELLOW",
         bookingNumber: b.bookingNumber,
@@ -1440,7 +1460,13 @@ export class BookingService {
       },
     });
 
-    return { bookings: deletedBookings };
+    const recycleEventTypeMap = await getEventTypeLabelsByBookingIds(deletedBookings.map((b) => b.id));
+    return {
+      bookings: deletedBookings.map((b) => ({
+        ...b,
+        eventType: recycleEventTypeMap[b.id] || b.eventType,
+      })),
+    };
   }
 
   async restoreFromRecycleBin(id: string, user: AuthPayload) {

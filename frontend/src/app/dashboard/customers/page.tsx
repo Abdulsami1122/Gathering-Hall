@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customerApi, Customer, CustomerLedger } from "@/services/api/customer.api";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { computeAccountStatus, computeBookingFinancials } from "@/lib/financials";
+import { formatEventTypeLabel } from "@/lib/event-types";
 import { useAuth } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
@@ -856,7 +857,7 @@ export default function OwnerCustomersPage() {
                                       {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
                                     </div>
                                     <div className="text-[11px] text-[#7a6f60] font-mono">
-                                      {b.bookingNumber} · {b.eventType || "Event"}
+                                      {b.bookingNumber} · {formatEventTypeLabel(b.eventType)}
                                     </div>
                                   </td>
 
@@ -1240,7 +1241,9 @@ export default function OwnerCustomersPage() {
                               <td className="px-3 py-2.5 font-semibold text-[#1f2421]">
                                 {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
                               </td>
-                              <td className="px-3 py-2.5 text-[#7a6f60]">{b.eventType || "Event"}</td>
+                              <td className="px-3 py-2.5 text-[#7a6f60]">
+                                {formatEventTypeLabel(b.eventType)}
+                              </td>
                               <td className="px-3 py-2.5 text-right font-bold text-[#1f2421]">
                                 PKR {fin.totalBooking.toLocaleString()}
                               </td>

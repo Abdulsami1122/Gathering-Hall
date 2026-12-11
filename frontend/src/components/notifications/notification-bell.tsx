@@ -8,6 +8,7 @@ import { bookingApi } from "@/services/api/booking.api";
 import { ownerApi, Owner } from "@/services/api/owner.api";
 import { useAuth } from "@/context/auth-context";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
+import { formatEventTypeLabel } from "@/lib/event-types";
 import {
   Bell,
   Clock,
@@ -157,7 +158,7 @@ export function NotificationBell({ role }: NotificationBellProps) {
         const isNight = evt.notes?.includes("[SESSION:NIGHT]");
         allNotifications.push({
           id: `evt-${evt.id}`,
-          title: `Upcoming ${evt.eventType || "Wedding"} Event`,
+          title: `Upcoming ${formatEventTypeLabel(evt.eventType || "BARAT")} Event`,
           message: `${evt.customerName} scheduled at ${evt.hall?.name || "venue"} (${isNight ? "🌙 Night" : "☀️ Day"}).`,
           time: `Date: ${evt.eventDate}`,
           type: "info",

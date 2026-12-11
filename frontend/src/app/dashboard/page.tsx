@@ -9,6 +9,7 @@ import { useAuth } from "@/context/auth-context";
 import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
+import { formatEventTypeLabel } from "@/lib/event-types";
 import { MonthlyBarChart } from "@/components/ui/monthly-bar-chart";
 import {
   formatKarachiHeaderDate,
@@ -466,8 +467,8 @@ export default function OwnerOverviewPage() {
             {todayEvent ? (
               <div className="space-y-2.5">
                 <div>
-                  <h3 className="font-serif text-xl sm:text-2xl text-white leading-tight font-normal capitalize">
-                    {todayEvent.eventType?.toLowerCase() || "Barat"}, {todayEvent.customerName}
+                  <h3 className="font-serif text-xl sm:text-2xl text-white leading-tight font-normal">
+                    {formatEventTypeLabel(todayEvent.eventType || "BARAT")}, {todayEvent.customerName}
                   </h3>
                   <p className="text-xs text-white/70 font-normal mt-0.5">
                     {todayEvent.hall?.name || brandSettings.hallName || "Chamkani Hall"}
@@ -479,8 +480,8 @@ export default function OwnerOverviewPage() {
                   <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] text-white capitalize">
                     {todayIsNight ? "Night session" : "Day session"}
                   </span>
-                  <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] text-white capitalize">
-                    {todayEvent.eventType?.toLowerCase() || "Barat"}
+                  <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] text-white">
+                    {formatEventTypeLabel(todayEvent.eventType || "BARAT")}
                   </span>
                 </div>
 
@@ -589,7 +590,7 @@ export default function OwnerOverviewPage() {
                           <p className="text-xs sm:text-sm font-bold text-[#1f2421] truncate">{evt.customerName}</p>
                           <p className="text-[11px] text-[#7a6f60] truncate mt-0.5">
                             {evt.hall?.name || brandSettings.hallName || "Chamkani Hall"} · {isNight ? "Night" : "Day"} ·{" "}
-                            {evt.eventType || "Barat"}
+                            {formatEventTypeLabel(evt.eventType || "BARAT")}
                             {activeBasis === "created" && evt.eventDate ? ` · Event: ${evt.eventDate}` : ""}
                           </p>
                         </div>
