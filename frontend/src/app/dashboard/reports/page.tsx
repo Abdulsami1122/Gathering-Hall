@@ -8,9 +8,7 @@ import { PermissionGuard } from "@/components/auth/permission-guard";
 import { STAFF_PERMISSIONS } from "@/lib/permissions";
 import { DateRangeFilter, DateFilterValue } from "@/components/ui/date-range-filter";
 import { MonthlyBarChart } from "@/components/ui/monthly-bar-chart";
-import { getKarachiToday } from "@/lib/karachiDate";
 import {
-  Download,
   Printer,
 } from "lucide-react";
 
@@ -62,48 +60,6 @@ export default function OwnerReportsPage() {
   );
   const remainingPayments = hallsData.reduce((acc, r) => acc + Number(r.pendingBalance ?? 0), 0);
 
-  const handleExportCSV = () => {
-    if (!hallsData || hallsData.length === 0) return;
-    const headers = [
-      "Hall Name",
-      "City",
-      "Active Bookings",
-      "Gross Booking Amount (PKR)",
-      "Actual Payments Received (PKR)",
-      "Total Waived Amount (PKR)",
-      "Total Refunded Amount (PKR)",
-      "Net Income (PKR)",
-      "Outstanding Balance (PKR)",
-    ];
-    const rows = hallsData.map((r) => {
-      const gross = Number(r.grossRevenue ?? r.totalRevenue ?? 0);
-      const waived = Number(r.totalWaived ?? 0);
-      const collected = Number(r.totalCollected ?? 0);
-      const refunded = Number(r.totalRefunded ?? 0);
-      const netInc = Number(r.netIncome ?? Math.max(0, collected - refunded));
-      const pending = Number(r.pendingBalance ?? Math.max(0, gross - collected - waived));
-      return [
-        `"${r.hallName}"`,
-        `"${r.city}"`,
-        r.totalBookings,
-        gross,
-        collected,
-        waived,
-        refunded,
-        netInc,
-        pending,
-      ];
-    });
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Hall_Owner_Revenue_Statement_${getKarachiToday()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const monthlyData =
     incomeResponse?.monthlyChart && incomeResponse.monthlyChart.length > 0
       ? incomeResponse.monthlyChart
@@ -145,13 +101,6 @@ export default function OwnerReportsPage() {
           >
             <Printer className="h-4 w-4 text-[#7a6f60]" />
             <span>Print Report</span>
-          </button>
-          <button
-            onClick={handleExportCSV}
-            className="rounded-lg bg-[#1e382b] hover:bg-[#162a20] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition shadow-xs flex items-center gap-1.5 active:scale-[0.98] cursor-pointer"
-          >
-            <Download className="h-4 w-4" />
-            <span>Export CSV</span>
           </button>
         </div>
       </div>
