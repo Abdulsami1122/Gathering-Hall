@@ -38,9 +38,10 @@ export interface NotificationItem {
 
 interface NotificationBellProps {
   role: "HALL_OWNER" | "SUPER_ADMIN" | "STAFF";
+  placement?: "bottom-right" | "sidebar-right" | "sidebar-up";
 }
 
-export function NotificationBell({ role }: NotificationBellProps) {
+export function NotificationBell({ role, placement = "bottom-right" }: NotificationBellProps) {
   const { hasPermission } = useAuth();
   const isOwnerSide = role === "HALL_OWNER" || role === "STAFF";
   const canViewOverview = !isOwnerSide || hasPermission(STAFF_PERMISSIONS.DASHBOARD_ACCESS);
@@ -333,7 +334,15 @@ export function NotificationBell({ role }: NotificationBellProps) {
 
       {/* Floating Notification Popover Panel */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-[#faf7f2] border border-[#e5ded4] shadow-2xl z-50 overflow-hidden animate-fadeIn text-[#1f2421]">
+        <div
+          className={`absolute ${
+            placement === "sidebar-right"
+              ? "left-full bottom-0 ml-3"
+              : placement === "sidebar-up"
+              ? "left-0 bottom-full mb-2"
+              : "right-0 mt-2"
+          } w-80 sm:w-96 rounded-2xl bg-[#faf7f2] border border-[#e5ded4] shadow-2xl z-50 overflow-hidden animate-fadeIn text-[#1f2421]`}
+        >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[#e5ded4] p-3.5 sm:p-4 bg-[#ebe3d7]/40">
             {view === "active" ? (

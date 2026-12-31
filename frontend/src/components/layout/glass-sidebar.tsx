@@ -1,8 +1,10 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
-import { LogOut, Menu, Plus, X, type LucideIcon } from "lucide-react";
+import { PanelLeft, Plus, X, type LucideIcon } from "lucide-react";
+import { NotificationBell } from "@/components/notifications/notification-bell";
+import { UserMenu } from "@/components/layout/user-menu";
 
 export interface GlassSidebarNavItem {
   name: string;
@@ -12,10 +14,8 @@ export interface GlassSidebarNavItem {
 
 interface GlassSidebarProps {
   brandTitle: string;
-  brandSubtitle: string;
   brandLogoUrl?: string | null;
   brandIcon: LucideIcon;
-  mobileSubLabel: string;
   navItems: GlassSidebarNavItem[];
   pathname: string;
   collapsed: boolean;
@@ -24,7 +24,9 @@ interface GlassSidebarProps {
   onCloseMobile: () => void;
   userName?: string | null;
   userEmail?: string | null;
-  fallbackInitial?: string;
+  roleLabel: string;
+  notificationRole: "HALL_OWNER" | "SUPER_ADMIN" | "STAFF";
+  showHelp?: boolean;
   onLogout: () => void;
   /** Where the avatar and name at the bottom lead. */
   profileHref: string;
@@ -53,10 +55,8 @@ function GlassAmbientBackdrop({ roundedClass }: { roundedClass: string }) {
 
 export function GlassSidebar({
   brandTitle,
-  brandSubtitle,
   brandLogoUrl,
   brandIcon: BrandIcon,
-  mobileSubLabel,
   navItems,
   pathname,
   collapsed,
@@ -65,12 +65,25 @@ export function GlassSidebar({
   onCloseMobile,
   userName,
   userEmail,
-  fallbackInitial = "U",
+  roleLabel,
+  notificationRole,
+  showHelp,
   onLogout,
   profileHref,
   quickAction,
 }: GlassSidebarProps) {
-  const initial = userName ? userName.charAt(0).toUpperCase() : fallbackInitial;
+
+  useEffect(() => {
+    if (!onToggleCollapse) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        onToggleCollapse();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onToggleCollapse]);
 
   const renderBrandBadge = (sizeClass = "h-11 w-11", iconClass = "h-5 w-5") =>
     brandLogoUrl ? (
@@ -93,30 +106,34 @@ export function GlassSidebar({
       {/* DESKTOP SIDEBAR                                                */}
       {/* ============================================================== */}
       <aside
-        className={`hidden lg:flex flex-col my-3 ml-3 shrink-0 z-40 select-none h-[calc(100vh-24px)] transition-all duration-300 ease-in-out relative ${GLASS_SHELL_CLASSES} ${
-          collapsed ? "w-[74px] rounded-[22px] overflow-visible" : "w-64 rounded-[24px] overflow-hidden"
+        className={`hidden lg:flex flex-col my-3 ml-3 rounded-[15px] shrink-0 z-40 select-none h-[calc(100vh-24px)] transition-all duration-300 ease-in-out relative overflow-visible ${GLASS_SHELL_CLASSES} ${
+          collapsed ? "w-[68px]" : "w-[228px]"
         }`}
       >
-        <GlassAmbientBackdrop roundedClass={collapsed ? "rounded-[22px]" : "rounded-[24px]"} />
+        <GlassAmbientBackdrop roundedClass="rounded-[15px]" />
 
         {/* Brand Header */}
         <div
-          className={`relative z-10 flex border-b border-[#e5ded4]/90 transition-all duration-300 shrink-0 ${
+          className={`relative z-20 flex border-b border-[#e5ded4]/90 transition-all duration-300 shrink-0 ${
             collapsed
               ? "flex-col items-center justify-center gap-2 px-2 py-3"
               : "items-center justify-between gap-2 px-4 py-3.5"
           }`}
         >
           {collapsed && onToggleCollapse && (
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              className="h-9 w-9 rounded-xl bg-white border border-[#e5ded4] text-[#4a4338] hover:text-[#1f2421] hover:border-[#1e382b]/35 hover:bg-[#fffdf9] shadow-[0_1px_2px_rgba(60,48,28,0.05)] flex items-center justify-center transition cursor-pointer shrink-0"
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-            >
-              <Menu className="h-[17px] w-[17px]" />
-            </button>
+            <div className="relative group flex justify-center shrink-0">
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                className="h-9 w-9 rounded-full bg-black/[0.04] hover:bg-black/[0.08] text-[#6c675f] hover:text-[#1f2421] flex items-center justify-center transition cursor-pointer"
+                aria-label="Toggle sidebar"
+              >
+                <PanelLeft className="h-[18px] w-[18px] stroke-[1.9]" />
+              </button>
+              <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-full bg-[#18181b] text-white text-xs font-medium shadow-[0_8px_24px_rgba(0,0,0,0.22)] opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap">
+                <span>Toggle sidebar</span>
+              </div>
+            </div>
           )}
           <div className={`flex items-center gap-3 min-w-0 ${collapsed ? "justify-center" : "flex-1"}`}>
             {renderBrandBadge(collapsed ? "h-9 w-9" : "h-10 w-10", collapsed ? "h-[18px] w-[18px]" : "h-5 w-5")}
@@ -125,22 +142,23 @@ export function GlassSidebar({
                 <h1 className="text-[15px] font-bold text-[#1f2421] tracking-tight leading-tight truncate">
                   {brandTitle}
                 </h1>
-                <p className="text-[11.5px] text-[#7a6f60] truncate leading-tight mt-0.5 font-medium">
-                  {brandSubtitle}
-                </p>
               </div>
             )}
           </div>
           {!collapsed && onToggleCollapse && (
-            <button
-              type="button"
-              onClick={onToggleCollapse}
-              className="h-8.5 w-8.5 rounded-xl bg-white/85 border border-[#e5ded4] text-[#5c5346] hover:text-[#1f2421] hover:bg-white hover:border-[#1e382b]/35 shadow-[0_1px_2px_rgba(60,48,28,0.04)] flex items-center justify-center transition cursor-pointer shrink-0"
-              aria-label="Collapse sidebar"
-              title="Collapse to icons"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
+            <div className="relative group shrink-0">
+              <button
+                type="button"
+                onClick={onToggleCollapse}
+                className="h-9 w-9 rounded-full bg-black/[0.04] hover:bg-black/[0.08] text-[#6c675f] hover:text-[#1f2421] flex items-center justify-center transition cursor-pointer"
+                aria-label="Toggle sidebar"
+              >
+                <PanelLeft className="h-[18px] w-[18px] stroke-[1.9]" />
+              </button>
+              <div className="absolute right-0 top-full mt-2 px-3 py-1.5 rounded-full bg-[#18181b] text-white text-xs font-medium shadow-[0_8px_24px_rgba(0,0,0,0.22)] opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-top-right z-50 whitespace-nowrap">
+                <span>Toggle sidebar</span>
+              </div>
+            </div>
           )}
         </div>
 
@@ -236,71 +254,42 @@ export function GlassSidebar({
           </nav>
         )}
 
-        {/* User Account Footer */}
+        {/* User Account & Notifications Footer */}
         <div
-          className={`relative z-10 border-t border-[#e5ded4]/90 transition-all duration-300 shrink-0 ${
-            collapsed ? "px-2 py-2.5" : "px-3.5 py-3"
+          className={`relative z-30 border-t border-[#e5ded4]/90 transition-all duration-300 shrink-0 ${
+            collapsed ? "px-2 py-2.5" : "px-3 py-3"
           }`}
         >
           {!collapsed ? (
-            <div className="flex items-center justify-between gap-2">
-              <Link
-                href={profileHref}
-                onClick={onCloseMobile}
-                title="My Profile"
-                className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 -ml-1 hover:bg-[#1e382b]/[0.06] transition"
-              >
-                <div className="h-9.5 w-9.5 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.28)]">
-                  {initial}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-bold text-[#1f2421] truncate leading-tight">
-                    {userName}
-                  </p>
-                  <p className="text-[11px] text-[#7a6f60] truncate leading-tight mt-0.5">
-                    {userEmail}
-                  </p>
-                </div>
-              </Link>
-              <div className="flex items-center pl-2 border-l border-[#e5ded4] shrink-0">
-                <button
-                  onClick={onLogout}
-                  title="Sign Out"
-                  className="rounded-xl p-2 text-[#7a6f60] hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
-                >
-                  <LogOut className="h-[18px] w-[18px]" />
-                </button>
+            <div className="flex items-center gap-2">
+              <div className="shrink-0">
+                <NotificationBell role={notificationRole} placement="sidebar-right" />
               </div>
+              <div className="h-6 w-px bg-[#e5ded4] shrink-0" />
+              <UserMenu
+                name={userName}
+                email={userEmail}
+                roleLabel={roleLabel}
+                profileHref={profileHref}
+                onLogout={onLogout}
+                showHelp={showHelp}
+                variant="sidebar"
+                onAction={onCloseMobile}
+              />
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-1.5">
-              <div className="relative group flex justify-center">
-                <Link
-                  href={profileHref}
-                  aria-label={`My Profile (${userName ?? ""})`}
-                  className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-xs shadow-[0_4px_10px_rgba(30,56,43,0.26)] hover:ring-2 hover:ring-[#1e382b]/20 transition"
-                >
-                  {initial}
-                </Link>
-                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-[#1e382b] text-white font-semibold text-xs shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
-                  <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#1e382b] rotate-45" />
-                  <span>{userName || "My Profile"}</span>
-                </div>
-              </div>
-              <div className="relative group flex justify-center">
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  aria-label="Sign Out"
-                  className="h-8 w-8 rounded-xl flex items-center justify-center text-[#7a6f60] hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
-                >
-                  <LogOut className="h-[16px] w-[16px]" />
-                </button>
-                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-rose-700 text-white font-semibold text-xs shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
-                  <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-rose-700 rotate-45" />
-                  <span>Sign Out</span>
-                </div>
-              </div>
+            <div className="flex flex-col items-center gap-2">
+              <NotificationBell role={notificationRole} placement="sidebar-right" />
+              <UserMenu
+                name={userName}
+                email={userEmail}
+                roleLabel={roleLabel}
+                profileHref={profileHref}
+                onLogout={onLogout}
+                showHelp={showHelp}
+                variant="sidebar-collapsed"
+                onAction={onCloseMobile}
+              />
             </div>
           )}
         </div>
@@ -317,12 +306,12 @@ export function GlassSidebar({
         aria-hidden={!mobileOpen}
       >
         <div
-          className={`fixed inset-y-2 left-2 w-[290px] sm:w-[310px] max-w-[85vw] rounded-[28px] overflow-hidden flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${GLASS_SHELL_CLASSES} ${
+          className={`fixed inset-y-2 left-2 w-[290px] sm:w-[310px] max-w-[85vw] rounded-[15px] overflow-hidden flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${GLASS_SHELL_CLASSES} ${
             mobileOpen ? "translate-x-0" : "-translate-x-[110%]"
           }`}
           onClick={(e) => e.stopPropagation()}
         >
-          <GlassAmbientBackdrop roundedClass="rounded-[28px]" />
+          <GlassAmbientBackdrop roundedClass="rounded-[15px]" />
 
           {/* Mobile Header */}
           <div className="relative z-10 flex items-center justify-between border-b border-[#e5ded4] px-4 py-4">
@@ -332,9 +321,6 @@ export function GlassSidebar({
                 <h2 className="font-bold text-[#1f2421] text-[15px] leading-tight truncate">
                   {brandTitle}
                 </h2>
-                <span className="text-[11px] font-medium text-[#7a6f60] block truncate mt-0.5">
-                  {userEmail || mobileSubLabel}
-                </span>
               </div>
             </div>
             <button
@@ -399,38 +385,22 @@ export function GlassSidebar({
           </nav>
 
           {/* Mobile Footer */}
-          <div className="relative z-10 border-t border-[#e5ded4] px-4 py-3.5 mt-auto">
-            <div className="flex items-center justify-between gap-2">
-              <Link
-                href={profileHref}
-                onClick={onCloseMobile}
-                title="My Profile"
-                className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl hover:bg-[#1e382b]/[0.06] transition"
-              >
-                <div className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.3)]">
-                  {initial}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13.5px] font-bold text-[#1f2421] truncate leading-tight">
-                    {userName}
-                  </p>
-                  <p className="text-[11px] text-[#7a6f60] truncate leading-tight mt-0.5">
-                    {userEmail}
-                  </p>
-                </div>
-              </Link>
-              <div className="flex items-center pl-2 border-l border-[#e5ded4] shrink-0">
-                <button
-                  onClick={() => {
-                    onCloseMobile();
-                    onLogout();
-                  }}
-                  title="Sign Out"
-                  className="rounded-xl p-2 text-[#7a6f60] hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
-                >
-                  <LogOut className="h-[18px] w-[18px]" />
-                </button>
+          <div className="relative z-20 border-t border-[#e5ded4] px-3.5 py-3 mt-auto">
+            <div className="flex items-center gap-2">
+              <div className="shrink-0">
+                <NotificationBell role={notificationRole} placement="sidebar-up" />
               </div>
+              <div className="h-6 w-px bg-[#e5ded4] shrink-0" />
+              <UserMenu
+                name={userName}
+                email={userEmail}
+                roleLabel={roleLabel}
+                profileHref={profileHref}
+                onLogout={onLogout}
+                showHelp={showHelp}
+                variant="sidebar"
+                onAction={onCloseMobile}
+              />
             </div>
           </div>
         </div>

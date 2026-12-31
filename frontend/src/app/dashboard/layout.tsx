@@ -7,12 +7,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/auth-context";
 import { hallApi } from "@/services/api/hall.api";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
-import { NotificationBell } from "@/components/notifications/notification-bell";
 import { TrialBadge } from "@/components/plans/trial-badge";
 import { TrialExpiredAlert } from "@/components/plans/trial-expired-alert";
 import { STAFF_PERMISSIONS, StaffPermission } from "@/lib/permissions";
 import { GlassSidebar } from "@/components/layout/glass-sidebar";
-import { UserMenu } from "@/components/layout/user-menu";
 import {
   LayoutDashboard,
   Building2,
@@ -219,10 +217,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen lg:h-screen lg:max-h-screen bg-[#f5f0e8] flex overflow-hidden">
       <GlassSidebar
         brandTitle={brandSettings.hallName || "Chamkani Hall"}
-        brandSubtitle={user.email || "owner@chamkani.com"}
         brandLogoUrl={brandSettings.logoUrl}
         brandIcon={Building2}
-        mobileSubLabel="Owner Portal"
         navItems={visibleNavItems}
         pathname={pathname}
         collapsed={sidebarCollapsed}
@@ -231,45 +227,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         onCloseMobile={() => setMobileMenuOpen(false)}
         userName={user.name}
         userEmail={user.email}
-        fallbackInitial="O"
+        roleLabel={user.role === "STAFF" ? "Staff Member" : "Hall Owner"}
+        notificationRole={user.role === "STAFF" ? "STAFF" : "HALL_OWNER"}
+        showHelp
         onLogout={() => logout()}
         profileHref="/dashboard/profile"
       />
 
       {/* ============================================================== */}
-      {/* MAIN CONTENT AREA WITH TOP NAV BAR                             */}
+      {/* MAIN CONTENT AREA                                              */}
       {/* ============================================================== */}
       <div className="flex flex-1 flex-col overflow-hidden h-full min-h-0 bg-[#f5f0e8]">
-        {/* Professional Top Navigation Bar */}
-        <header className="h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
+        {/* Mobile Top Navigation Bar (Desktop controls live in Sidebar) */}
+        <header className="lg:hidden h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Mobile Drawer Toggle Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
+              className="rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
           </div>
 
-          {/* Right Header Controls */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Free-trial owners: days left + plans */}
+          <div className="flex items-center gap-2 shrink-0">
             {user.role === "HALL_OWNER" && <TrialBadge />}
-
-            {/* Functional Real-Time Notification Bell Dropdown */}
-            <NotificationBell role={user.role === "STAFF" ? "STAFF" : "HALL_OWNER"} />
-
-            <UserMenu
-              name={user.name}
-              email={user.email}
-              roleLabel={user.role === "STAFF" ? "Staff Member" : "Hall Owner"}
-              profileHref="/dashboard/profile"
-              onLogout={() => logout()}
-              showHelp
-            />
           </div>
         </header>
 
@@ -281,6 +264,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               : "overflow-y-auto p-3 sm:p-5 lg:px-6 lg:py-5 pb-24 lg:pb-5"
           }`}
         >
+          {user.role === "HALL_OWNER" && !user.isLifetimeAccess && Boolean(user.trialStartedAt && user.trialEndsAt) && (
+            <div className={`hidden lg:flex justify-end ${pathname === "/dashboard/calendar" ? "px-5 pt-3" : "mb-3"}`}>
+              <TrialBadge />
+            </div>
+          )}
           <div className={pathname === "/dashboard/calendar" ? "px-3 pt-3 sm:px-5 empty:hidden" : "empty:hidden"}>
             <TrialExpiredAlert />
           </div>

@@ -14,6 +14,9 @@ interface UserMenuProps {
   onLogout: () => void;
   /** Owners and staff can look up how to reach the Super Admin. */
   showHelp?: boolean;
+  /** Placement adapts styling & menu direction when anchored inside the sidebar footer. */
+  variant?: "header" | "sidebar" | "sidebar-collapsed";
+  onAction?: () => void;
 }
 
 const ITEM =
@@ -66,8 +69,17 @@ function SupportContacts() {
   );
 }
 
-/** Avatar in the top bar: opens profile, help and log out. */
-export function UserMenu({ name, email, roleLabel, profileHref, onLogout, showHelp }: UserMenuProps) {
+/** Avatar account menu: opens profile, help and log out. */
+export function UserMenu({
+  name,
+  email,
+  roleLabel,
+  profileHref,
+  onLogout,
+  showHelp,
+  variant = "header",
+  onAction,
+}: UserMenuProps) {
   const [open, setOpen] = useState(false);
   const [help, setHelp] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -92,33 +104,73 @@ export function UserMenu({ name, email, roleLabel, profileHref, onLogout, showHe
     };
   }, [open]);
 
+  const isSidebar = variant === "sidebar";
+  const isCollapsedSidebar = variant === "sidebar-collapsed";
+
+  const wrapperClasses =
+    variant === "header"
+      ? "relative pl-2 border-l border-[#e5ded4] shrink-0"
+      : isCollapsedSidebar
+      ? "relative flex justify-center shrink-0"
+      : "relative flex-1 min-w-0";
+
+  const menuPositionClasses = isCollapsedSidebar
+    ? "left-full bottom-0 ml-3 w-60"
+    : isSidebar
+    ? "left-0 bottom-full mb-2 w-60"
+    : "right-0 top-full mt-2 w-64";
+
   return (
-    <div ref={ref} className="relative pl-2 border-l border-[#e5ded4] shrink-0">
+    <div ref={ref} className={wrapperClasses}>
       <button
         type="button"
         onClick={() => (open ? close() : setOpen(true))}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Account menu"
-        className="flex items-center gap-2 rounded-xl p-0.5 pr-1 hover:bg-[#ebe3d7] transition cursor-pointer"
+        title={isCollapsedSidebar ? `${name || "Account"} (${roleLabel})` : undefined}
+        className={`flex items-center gap-2 rounded-xl transition cursor-pointer ${
+          isCollapsedSidebar
+            ? "p-0.5 hover:ring-2 hover:ring-[#1e382b]/20"
+            : isSidebar
+            ? "w-full justify-between p-1.5 hover:bg-[#1e382b]/[0.06]"
+            : "p-0.5 pr-1 hover:bg-[#ebe3d7]"
+        }`}
       >
-        <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#1e382b] to-[#2d4a3b] text-white font-extrabold text-xs ring-2 ring-[#1e382b]/20 shrink-0">
-          {initial}
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-tr from-[#1e382b] to-[#2d4a3b] text-white font-extrabold text-xs ring-2 ring-[#1e382b]/20 shrink-0">
+            {initial}
+          </span>
+          {!isCollapsedSidebar && (
+            <span className={`${isSidebar ? "block min-w-0" : "hidden md:block"} text-left`}>
+              <span className="block text-xs font-bold text-[#1f2421] leading-tight truncate">{name}</span>
+              <span className="block text-[10px] text-[#6c726d] font-medium leading-tight truncate">{roleLabel}</span>
+            </span>
+          )}
         </span>
-        <span className="hidden md:block text-left">
-          <span className="block text-xs font-bold text-[#1f2421] leading-tight">{name}</span>
-          <span className="block text-[10px] text-[#6c726d] font-medium leading-tight">{roleLabel}</span>
-        </span>
-        <ChevronDown className={`h-4 w-4 text-[#6c726d] transition-transform ${open ? "rotate-180" : ""}`} />
+        {!isCollapsedSidebar && (
+          <ChevronDown className={`h-4 w-4 text-[#6c726d] shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        )}
       </button>
 
       {open && (
-        <div role="menu" className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1.5 shadow-[0_18px_40px_rgba(60,48,28,0.18)] z-50">
+        <div
+          role="menu"
+          className={`absolute ${menuPositionClasses} rounded-xl border border-[#e5ded4] bg-[#faf7f2] p-1.5 shadow-[0_18px_40px_rgba(60,48,28,0.18)] z-50`}
+        >
           <div className="px-3 py-2 border-b border-[#e5ded4] mb-1">
             <p className="truncate text-sm font-bold text-[#1f2421]">{name}</p>
             <p className="truncate text-xs text-[#7a6f60]">{email}</p>
           </div>
-          <Link href={profileHref} onClick={close} role="menuitem" className={ITEM}>
+          <Link
+            href={profileHref}
+            onClick={() => {
+              close();
+              onAction?.();
+            }}
+            role="menuitem"
+            className={ITEM}
+          >
             <UserIcon className="h-4 w-4 text-[#1e382b]" /> My Profile
           </Link>
           {showHelp && (
@@ -136,6 +188,7 @@ export function UserMenu({ name, email, roleLabel, profileHref, onLogout, showHe
             role="menuitem"
             onClick={() => {
               close();
+              onAction?.();
               onLogout();
             }}
             className={`${ITEM} mt-1 border-t border-[#e5ded4] rounded-t-none !text-rose-700 hover:!bg-rose-50`}

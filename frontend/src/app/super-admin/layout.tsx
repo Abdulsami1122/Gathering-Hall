@@ -5,9 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/auth-context";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
-import { NotificationBell } from "@/components/notifications/notification-bell";
 import { GlassSidebar } from "@/components/layout/glass-sidebar";
-import { UserMenu } from "@/components/layout/user-menu";
 import {
   LayoutDashboard,
   Users,
@@ -78,9 +76,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
     <div className="min-h-screen lg:h-screen lg:max-h-screen bg-[#f5f0e8] flex overflow-hidden">
       <GlassSidebar
         brandTitle="Chamkani Admin"
-        brandSubtitle={user.email || "admin@chamkani.com"}
         brandIcon={ShieldCheck}
-        mobileSubLabel="Chamkani Portal"
         navItems={NAV_ITEMS}
         pathname={pathname}
         collapsed={sidebarCollapsed}
@@ -89,7 +85,8 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
         onCloseMobile={() => setMobileMenuOpen(false)}
         userName={user.name}
         userEmail={user.email}
-        fallbackInitial="A"
+        roleLabel="Super Admin"
+        notificationRole="SUPER_ADMIN"
         onLogout={() => logout()}
         profileHref="/super-admin/settings"
         quickAction={{
@@ -99,42 +96,28 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
       />
 
       {/* ============================================================== */}
-      {/* MAIN CONTENT AREA WITH TOP NAV BAR                             */}
+      {/* MAIN CONTENT AREA                                              */}
       {/* ============================================================== */}
       <div className="flex flex-1 flex-col overflow-hidden h-full min-h-0 bg-[#f5f0e8]">
-        {/* Professional Top Navigation Bar (Matches Owner Portal height & palette) */}
-        <header className="h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
+        {/* Mobile Top Navigation Bar */}
+        <header className="lg:hidden h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Mobile Drawer Toggle Button */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
+              className="rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
               aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <span className="lg:hidden text-sm font-extrabold text-[#1f2421] tracking-tight truncate">
+            <span className="text-sm font-extrabold text-[#1f2421] tracking-tight truncate">
               Chamkani Admin
             </span>
-          </div>
-
-          {/* Right Header Controls */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <NotificationBell role="SUPER_ADMIN" />
-
-            <UserMenu
-              name={user.name}
-              email={user.email}
-              roleLabel={"Super Admin"}
-              profileHref="/super-admin/settings"
-              onLogout={() => logout()}
-            />
           </div>
         </header>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 lg:px-6 lg:py-3 pb-28 lg:pb-4 bg-[#f5f0e8]">
+        <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 lg:px-6 lg:py-4 pb-28 lg:pb-4 bg-[#f5f0e8]">
           {children}
         </main>
 
