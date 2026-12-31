@@ -226,6 +226,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         navItems={visibleNavItems}
         pathname={pathname}
         collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         userName={user.name}
@@ -242,18 +243,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {/* Professional Top Navigation Bar */}
         <header className="h-12 border-b border-[#e5ded4] bg-[#faf7f2] px-3 sm:px-6 flex items-center justify-between shrink-0 z-30 transition-colors">
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Hamburger Toggle Button: Collapses Desktop Sidebar, Opens Mobile Drawer */}
+            {/* Mobile Drawer Toggle Button */}
             <button
-              onClick={() => {
-                if (typeof window !== "undefined" && window.innerWidth < 1024) {
-                  setMobileMenuOpen(true);
-                } else {
-                  setSidebarCollapsed((prev) => !prev);
-                }
-              }}
-              className="rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
-              aria-label="Toggle navigation"
-              title={sidebarCollapsed ? "Expand sidebar" : "Collapse to icons"}
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden rounded-xl p-1.5 sm:p-2 text-[#6c726d] hover:text-[#1f2421] hover:bg-[#ebe3d7] transition cursor-pointer shrink-0"
+              aria-label="Open navigation menu"
             >
               <Menu className="h-5 w-5" />
             </button>

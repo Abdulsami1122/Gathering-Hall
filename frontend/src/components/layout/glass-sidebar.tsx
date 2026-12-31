@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { LogOut, Plus, X, type LucideIcon } from "lucide-react";
+import { LogOut, Menu, Plus, X, type LucideIcon } from "lucide-react";
 
 export interface GlassSidebarNavItem {
   name: string;
@@ -19,6 +19,7 @@ interface GlassSidebarProps {
   navItems: GlassSidebarNavItem[];
   pathname: string;
   collapsed: boolean;
+  onToggleCollapse?: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   userName?: string | null;
@@ -34,10 +35,10 @@ interface GlassSidebarProps {
 }
 
 const GLASS_SHELL_CLASSES =
-  "bg-[#fbf8f2] border border-[#e5ded4] text-[#1f2421] shadow-[0_18px_48px_rgba(60,48,28,0.14),0_2px_6px_rgba(60,48,28,0.06)]";
+  "bg-[#fbf8f2] border border-[#e5ded4] text-[#1f2421] shadow-[0_14px_38px_rgba(60,48,28,0.10),0_2px_8px_rgba(60,48,28,0.05)]";
 
 const ACTIVE_PILL_CLASSES =
-  "bg-[#1e382b] border border-[#1e382b] text-white shadow-[0_8px_20px_rgba(30,56,43,0.28)]";
+  "bg-[#1e382b] border border-[#1e382b] text-white shadow-[0_8px_20px_rgba(30,56,43,0.26)]";
 
 function GlassAmbientBackdrop({ roundedClass }: { roundedClass: string }) {
   return (
@@ -59,6 +60,7 @@ export function GlassSidebar({
   navItems,
   pathname,
   collapsed,
+  onToggleCollapse,
   mobileOpen,
   onCloseMobile,
   userName,
@@ -88,23 +90,36 @@ export function GlassSidebar({
   return (
     <>
       {/* ============================================================== */}
-      {/* DESKTOP GLASSMORPHISM SIDEBAR                                  */}
+      {/* DESKTOP SIDEBAR                                                */}
       {/* ============================================================== */}
       <aside
-        className={`hidden lg:flex flex-col my-3 ml-3 rounded-[28px] shrink-0 z-40 select-none h-[calc(100vh-24px)] transition-all duration-300 ease-in-out relative ${GLASS_SHELL_CLASSES} ${
-          collapsed ? "w-[82px] overflow-visible" : "w-64 overflow-hidden"
+        className={`hidden lg:flex flex-col my-3 ml-3 shrink-0 z-40 select-none h-[calc(100vh-24px)] transition-all duration-300 ease-in-out relative ${GLASS_SHELL_CLASSES} ${
+          collapsed ? "w-[74px] rounded-[22px] overflow-visible" : "w-64 rounded-[24px] overflow-hidden"
         }`}
       >
-        <GlassAmbientBackdrop roundedClass="rounded-[28px]" />
+        <GlassAmbientBackdrop roundedClass={collapsed ? "rounded-[22px]" : "rounded-[24px]"} />
 
         {/* Brand Header */}
         <div
-          className={`relative z-10 flex items-center border-b border-[#e5ded4] transition-all duration-300 shrink-0 ${
-            collapsed ? "justify-center px-2 py-4" : "px-4 py-4"
+          className={`relative z-10 flex border-b border-[#e5ded4]/90 transition-all duration-300 shrink-0 ${
+            collapsed
+              ? "flex-col items-center justify-center gap-2 px-2 py-3"
+              : "items-center justify-between gap-2 px-4 py-3.5"
           }`}
         >
-          <div className="flex items-center gap-3 truncate w-full">
-            {renderBrandBadge()}
+          {collapsed && onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="h-9 w-9 rounded-xl bg-white border border-[#e5ded4] text-[#4a4338] hover:text-[#1f2421] hover:border-[#1e382b]/35 hover:bg-[#fffdf9] shadow-[0_1px_2px_rgba(60,48,28,0.05)] flex items-center justify-center transition cursor-pointer shrink-0"
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+            >
+              <Menu className="h-[17px] w-[17px]" />
+            </button>
+          )}
+          <div className={`flex items-center gap-3 min-w-0 ${collapsed ? "justify-center" : "flex-1"}`}>
+            {renderBrandBadge(collapsed ? "h-9 w-9" : "h-10 w-10", collapsed ? "h-[18px] w-[18px]" : "h-5 w-5")}
             {!collapsed && (
               <div className="overflow-hidden truncate flex-1 min-w-0">
                 <h1 className="text-[15px] font-bold text-[#1f2421] tracking-tight leading-tight truncate">
@@ -116,30 +131,42 @@ export function GlassSidebar({
               </div>
             )}
           </div>
+          {!collapsed && onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              className="h-8.5 w-8.5 rounded-xl bg-white/85 border border-[#e5ded4] text-[#5c5346] hover:text-[#1f2421] hover:bg-white hover:border-[#1e382b]/35 shadow-[0_1px_2px_rgba(60,48,28,0.04)] flex items-center justify-center transition cursor-pointer shrink-0"
+              aria-label="Collapse sidebar"
+              title="Collapse to icons"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Optional Quick Action (e.g. Super Admin "+ Add Hall Owner") */}
         {quickAction &&
           (!collapsed ? (
-            <div className="relative z-10 px-3 pt-3.5 pb-1 shrink-0">
+            <div className="relative z-10 px-3 pt-3 pb-1 shrink-0">
               <button
                 onClick={quickAction.onClick}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-2xl bg-[#1e382b] hover:bg-[#2d4a3b] border border-[#1e382b] text-white font-semibold text-xs shadow-[0_6px_16px_rgba(30,56,43,0.25)] transition active:scale-[0.98] cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#1e382b] hover:bg-[#2d4a3b] border border-[#1e382b] text-white font-semibold text-xs shadow-[0_6px_16px_rgba(30,56,43,0.22)] transition active:scale-[0.98] cursor-pointer"
               >
                 <Plus className="h-4 w-4 stroke-[2.4]" />
                 <span>{quickAction.label}</span>
               </button>
             </div>
           ) : (
-            <div className="relative z-10 pt-3 pb-1 flex justify-center group shrink-0">
+            <div className="relative z-10 pt-2.5 pb-0.5 flex justify-center group shrink-0">
               <button
                 onClick={quickAction.onClick}
-                className="h-11 w-11 flex items-center justify-center rounded-2xl bg-[#1e382b] hover:bg-[#2d4a3b] border border-[#1e382b] text-white shadow-[0_6px_16px_rgba(30,56,43,0.25)] transition active:scale-95 cursor-pointer"
+                aria-label={quickAction.label}
+                className="h-9.5 w-9.5 flex items-center justify-center rounded-xl bg-[#1e382b] hover:bg-[#2d4a3b] border border-[#1e382b] text-white shadow-[0_4px_12px_rgba(30,56,43,0.24)] transition active:scale-95 cursor-pointer"
               >
-                <Plus className="h-5 w-5 stroke-[2.4] group-hover:scale-110 transition-transform duration-200" />
+                <Plus className="h-4.5 w-4.5 stroke-[2.4] group-hover:scale-110 transition-transform duration-200" />
               </button>
-              <div className="absolute left-full ml-3.5 top-1/2 -translate-y-1/2 px-3.5 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs shadow-lg border border-slate-100 opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-200 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
-                <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-white rotate-45 border-l border-b border-slate-200" />
+              <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-[#1e382b] text-white font-semibold text-xs shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
+                <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#1e382b] rotate-45" />
                 <span>{quickAction.label}</span>
               </div>
             </div>
@@ -147,7 +174,7 @@ export function GlassSidebar({
 
         {/* Navigation Links */}
         {!collapsed ? (
-          <nav className="relative z-10 flex-1 space-y-1.5 px-3 py-3.5 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          <nav className="relative z-10 flex-1 space-y-1.5 px-3 py-3 overflow-y-auto overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
@@ -182,7 +209,7 @@ export function GlassSidebar({
             })}
           </nav>
         ) : (
-          <nav className="relative z-10 flex-1 space-y-2.5 py-3 overflow-visible">
+          <nav className="relative z-10 flex-1 flex flex-col items-center justify-start space-y-1.5 py-2.5 overflow-visible">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
@@ -190,16 +217,17 @@ export function GlassSidebar({
                 <div key={item.name} className="relative group flex justify-center">
                   <Link
                     href={item.href}
-                    className={`flex items-center justify-center h-10 w-10 rounded-2xl transition-all duration-200 relative ${
+                    aria-label={item.name}
+                    className={`flex items-center justify-center h-9.5 w-9.5 rounded-xl transition-all duration-200 relative ${
                       isActive
-                        ? "bg-[#1e382b] text-white border border-[#1e382b] shadow-[0_8px_20px_rgba(30,56,43,0.28)]"
-                        : "bg-white border border-[#e5ded4] text-[#1e382b] hover:border-[#1e382b]/30 hover:bg-[#fffdf9]"
+                        ? "bg-[#1e382b] text-white border border-[#1e382b] shadow-[0_6px_14px_rgba(30,56,43,0.28)]"
+                        : "bg-white border border-[#e5ded4] text-[#1e382b] hover:border-[#1e382b]/35 hover:bg-[#fffdf9] shadow-[0_1px_2px_rgba(60,48,28,0.04)]"
                     }`}
                   >
-                    <Icon className="h-[18px] w-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110" />
+                    <Icon className="h-[17px] w-[17px] shrink-0 transition-transform duration-200 group-hover:scale-105" />
                   </Link>
-                  <div className="absolute left-full ml-3.5 top-1/2 -translate-y-1/2 px-3.5 py-1.5 rounded-xl bg-white text-slate-900 font-bold text-xs shadow-lg border border-slate-100 opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-200 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
-                    <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-white rotate-45 border-l border-b border-slate-200" />
+                  <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-[#1e382b] text-white font-semibold text-xs shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
+                    <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#1e382b] rotate-45" />
                     <span>{item.name}</span>
                   </div>
                 </div>
@@ -209,16 +237,20 @@ export function GlassSidebar({
         )}
 
         {/* User Account Footer */}
-        <div className="relative z-10 border-t border-[#e5ded4] px-3.5 py-3.5 transition-all duration-300 shrink-0">
+        <div
+          className={`relative z-10 border-t border-[#e5ded4]/90 transition-all duration-300 shrink-0 ${
+            collapsed ? "px-2 py-2.5" : "px-3.5 py-3"
+          }`}
+        >
           {!collapsed ? (
             <div className="flex items-center justify-between gap-2">
               <Link
                 href={profileHref}
                 onClick={onCloseMobile}
                 title="My Profile"
-                className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl hover:bg-[#1e382b]/[0.06] transition"
+                className="flex items-center gap-2.5 min-w-0 flex-1 rounded-xl p-1 -ml-1 hover:bg-[#1e382b]/[0.06] transition"
               >
-                <div className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.3)]">
+                <div className="h-9.5 w-9.5 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.28)]">
                   {initial}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -241,23 +273,34 @@ export function GlassSidebar({
               </div>
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-2">
-              <Link
-                href={profileHref}
-                title={`My Profile (${userName ?? ""})`}
-                className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-sm shadow-[0_4px_12px_rgba(30,56,43,0.3)]"
-              >
-                {initial}
-              </Link>
-              <button
-                type="button"
-                onClick={onLogout}
-                title="Sign Out"
-                aria-label="Sign Out"
-                className="rounded-xl p-2 text-[#7a6f60] hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
-              >
-                <LogOut className="h-[18px] w-[18px]" />
-              </button>
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="relative group flex justify-center">
+                <Link
+                  href={profileHref}
+                  aria-label={`My Profile (${userName ?? ""})`}
+                  className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-br from-[#2d4a3b] to-[#1e382b] border border-white/40 text-white flex items-center justify-center font-bold text-xs shadow-[0_4px_10px_rgba(30,56,43,0.26)] hover:ring-2 hover:ring-[#1e382b]/20 transition"
+                >
+                  {initial}
+                </Link>
+                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-[#1e382b] text-white font-semibold text-xs shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
+                  <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-[#1e382b] rotate-45" />
+                  <span>{userName || "My Profile"}</span>
+                </div>
+              </div>
+              <div className="relative group flex justify-center">
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  aria-label="Sign Out"
+                  className="h-8 w-8 rounded-xl flex items-center justify-center text-[#7a6f60] hover:text-rose-700 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer"
+                >
+                  <LogOut className="h-[16px] w-[16px]" />
+                </button>
+                <div className="absolute left-full ml-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-lg bg-rose-700 text-white font-semibold text-xs shadow-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-all duration-150 scale-95 group-hover:scale-100 origin-left z-50 whitespace-nowrap flex items-center">
+                  <span className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-rose-700 rotate-45" />
+                  <span>Sign Out</span>
+                </div>
+              </div>
             </div>
           )}
         </div>
