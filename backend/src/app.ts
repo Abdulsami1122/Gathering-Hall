@@ -34,7 +34,7 @@ app.use("/api", apiRoutes);
 // Root Index
 app.get("/", (_req: Request, res: Response) => {
   res.json({
-    name: "Chamkani Gathering Hall API",
+    name: "HallSphere API",
     version: "1.0.0",
     status: "running",
     docs: "/api/health",

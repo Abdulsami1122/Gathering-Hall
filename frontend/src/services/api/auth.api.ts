@@ -26,7 +26,7 @@ export interface User {
 }
 
 export const authApi = {
-  async register(data: { name: string; email: string; phone: string; password: string; trial?: boolean }) {
+  async register(data: { name: string; hallName: string; email: string; phone: string; password: string; trial?: boolean }) {
     return api.post<{ user: User; message: string }>("/auth/register", data);
   },
 

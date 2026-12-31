@@ -1,6 +1,6 @@
 {
-  "name": "Chamkani Gathering Hall",
-  "short_name": "Chamkani Hall",
+  "name": "HallSphere",
+  "short_name": "HallSphere",
   "description": "Private marriage hall booking management system",
   "start_url": "/",
   "display": "standalone",

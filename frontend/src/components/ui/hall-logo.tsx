@@ -1,4 +1,4 @@
-// A simple original mark for Chamkani Gathering Hall — a three-peak
+// A simple original mark for HallSphere — a three-peak
 // mandap/archway silhouette (a common wedding-venue motif) inside a
 // circle, drawn as plain vector paths so no external image asset is
 // needed. Swap this out any time for a real photo/logo file.

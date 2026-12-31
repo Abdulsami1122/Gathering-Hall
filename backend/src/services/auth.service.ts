@@ -1,7 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { hashPassword, comparePassword } from "../utils/password.js";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt.js";
-import { Role, OwnerStatus } from "@prisma/client";
+import { Role, OwnerStatus, HallStatus } from "@prisma/client";
 import { UserDTO, AuthPayload } from "../types/user.types.js";
 import { settingsService } from "./settings.service.js";
 import { sendSignupEmails, sendTrialStartedEmail } from "./trialEmail.service.js";
@@ -46,6 +46,7 @@ export class AuthService {
 
   async register(data: {
     name: string;
+    hallName: string;
     email: string;
     phone: string;
     password: string;
@@ -68,16 +69,34 @@ export class AuthService {
     await settingsService.assertPasswordPolicy(data.password);
     const hashedPassword = await hashPassword(data.password);
 
-    const user = await prisma.user.create({
-      data: {
-        name: data.name.trim(),
-        email: data.email.toLowerCase().trim(),
-        phone: data.phone.trim(),
-        password: hashedPassword,
-        role: Role.HALL_OWNER,
-        // Owners are active immediately; the Super Admin can block them later.
-        status: OwnerStatus.APPROVED,
-      },
+    const { user, hall } = await prisma.$transaction(async (tx) => {
+      const owner = await tx.user.create({
+        data: {
+          name: data.name.trim(),
+          email: data.email.toLowerCase().trim(),
+          phone: data.phone.trim(),
+          password: hashedPassword,
+          role: Role.HALL_OWNER,
+          // Owners are active immediately; the Super Admin can block them later.
+          status: OwnerStatus.APPROVED,
+        },
+      });
+
+      const createdHall = await tx.hall.create({
+        data: {
+          ownerId: owner.id,
+          name: data.hallName.trim(),
+          city: "Peshawar",
+          area: "Not specified",
+          address: "Not specified",
+          capacity: 500,
+          priceWeekday: 150000,
+          priceWeekend: 180000,
+          status: HallStatus.APPROVED,
+        },
+      });
+
+      return { user: owner, hall: createdHall };
     });
 
     // "New owner signed up" alert to the Super Admin (background). The 7-day trial and the
@@ -110,8 +129,8 @@ export class AuthService {
       ownerId: null,
       permissions: ALL_STAFF_PERMISSIONS,
       isActive: true,
-      hallId: null,
-      hallName: null,
+      hallId: hall.id,
+      hallName: hall.name,
       trialEndsAt: null,
       trialStatus: "NOT_STARTED",
       trialDaysLeft: null,

@@ -1,6 +1,6 @@
-# Frontend - Chamkani Gathering Hall
+# HallSphere Frontend
 
-This directory contains the user interface and web application for Chamkani Gathering Hall, built with Next.js 16 (App Router), React 19, and Tailwind CSS.
+This directory contains the HallSphere user interface and web application, built with Next.js 16 (App Router), React 19, and Tailwind CSS.
 
 ## Structure
 

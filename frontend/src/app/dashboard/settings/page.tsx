@@ -178,9 +178,9 @@ export default function OwnerSettingsPage() {
   const singleHall = hallsData?.[0] || null;
 
   // Brand & Profile Form States
-  const [hallName, setHallName] = useState(brandSettings.hallName || "Chamkani Hall");
+  const [hallName, setHallName] = useState(brandSettings.hallName || "My Hall");
   const [city, setCity] = useState("Peshawar");
-  const [area, setArea] = useState("Chamkani");
+  const [area, setArea] = useState("Not specified");
   const [address, setAddress] = useState("");
   const [capacity, setCapacity] = useState<number | "">(500);
   const [logoUrl, setLogoUrl] = useState<string | null>(brandSettings.logoUrl);
@@ -267,7 +267,7 @@ export default function OwnerSettingsPage() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
-    const cleanedHallName = hallName.trim() || "Chamkani Hall";
+    const cleanedHallName = hallName.trim() || "My Hall";
     try {
       // 1. Update React Context & localStorage brandSettings
       updateBrandSettings({
@@ -281,7 +281,7 @@ export default function OwnerSettingsPage() {
           await hallApi.update(singleHall.id, {
             name: cleanedHallName,
             city: city.trim() || "Peshawar",
-            area: area.trim() || "Chamkani",
+            area: area.trim() || "Not specified",
             address: address.trim() || "Main Venue Address",
             capacity: Number(capacity) || 500,
           });
@@ -289,7 +289,7 @@ export default function OwnerSettingsPage() {
           await hallApi.create({
             name: cleanedHallName,
             city: city.trim() || "Peshawar",
-            area: area.trim() || "Chamkani",
+            area: area.trim() || "Not specified",
             address: address.trim() || "Main Venue Address",
             capacity: Number(capacity) || 500,
             priceWeekday: 150000,
@@ -506,7 +506,7 @@ export default function OwnerSettingsPage() {
               <div className="lg:col-span-7 space-y-5">
                 <div>
                   <label className="block text-xs font-bold text-[#1f2421]">
-                    Hall / Portal Brand Name <span className="text-red-500">*</span>
+                    Hall Name <span className="text-red-500">*</span>
                   </label>
                   <div className="relative mt-1.5">
                     <Building2 className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7a7368]" />
@@ -515,7 +515,7 @@ export default function OwnerSettingsPage() {
                       required
                       value={hallName}
                       onChange={(e) => setHallName(e.target.value)}
-                      placeholder="e.g. Chamkani Hall, Royal Banquet"
+                      placeholder="e.g. Royal Banquet Hall"
                       className="w-full rounded-lg border border-[#d6cec3] bg-white pl-10 pr-4 py-2 text-xs text-[#1f2421] font-medium focus:border-[#1e382b] focus:outline-none transition"
                     />
                   </div>
@@ -542,7 +542,7 @@ export default function OwnerSettingsPage() {
                       type="text"
                       value={area}
                       onChange={(e) => setArea(e.target.value)}
-                      placeholder="e.g. Chamkani"
+                      placeholder="e.g. University Town"
                       className="mt-1 w-full rounded-lg border border-[#d6cec3] bg-white px-3.5 py-2 text-xs text-[#1f2421] font-medium focus:border-[#1e382b] focus:outline-none"
                     />
                   </div>
@@ -660,10 +660,10 @@ export default function OwnerSettingsPage() {
 
                   <div className="overflow-hidden truncate flex-1 min-w-0">
                     <h4 className="text-sm font-bold text-white tracking-tight leading-tight truncate">
-                      {hallName.trim() || "Chamkani Hall"}
+                      {hallName.trim() || "My Hall"}
                     </h4>
                     <p className="text-[11px] text-white/60 truncate leading-tight mt-0.5">
-                      {user?.email || "owner@chamkani.com"}
+                      {user?.email || "owner@example.com"}
                     </p>
                   </div>
                 </div>
@@ -688,7 +688,7 @@ export default function OwnerSettingsPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-[#1f2421]">Full Name</label>
+                <label className="block text-xs font-bold text-[#1f2421]">Owner Name</label>
                 <div className="relative mt-1">
                   <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#7a7368]" />
                   <input
@@ -1060,7 +1060,7 @@ export default function OwnerSettingsPage() {
                               <p className="text-[11px] text-[#7a6f60] font-mono">{b.customerPhone}</p>
                             </td>
                             <td className="px-2.5 py-3.5 font-medium text-[#1f2421]">
-                              {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                              {b.hall?.name || brandSettings.hallName || "My Hall"}
                             </td>
                             <td className="px-2.5 py-3.5 font-mono text-[#1f2421] whitespace-nowrap">
                               {b.eventDate}
@@ -1120,7 +1120,7 @@ export default function OwnerSettingsPage() {
                         <div>
                           <p className="font-bold text-sm text-[#1f2421]">{b.customerName}</p>
                           <p className="text-xs text-[#7a6f60] font-mono">{b.customerPhone}</p>
-                          <p className="text-xs font-medium text-[#1f2421] mt-0.5">{b.hall?.name || brandSettings.hallName || "Chamkani Hall"}</p>
+                          <p className="text-xs font-medium text-[#1f2421] mt-0.5">{b.hall?.name || brandSettings.hallName || "My Hall"}</p>
                           <p className="text-xs font-bold text-[#1e382b] mt-1">
                             Total: PKR {Number(b.totalAmount || 0).toLocaleString()}
                           </p>

@@ -25,7 +25,7 @@ export default function HomePage() {
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-500 border-t-transparent" />
           <p className="text-xs font-semibold uppercase tracking-widest text-emerald-300">
-            Chamkani Hall Management
+            HallSphere
           </p>
         </div>
       </div>

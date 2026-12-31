@@ -13,7 +13,7 @@ export interface BrandSettings {
 }
 
 const DEFAULT_BRAND: BrandSettings = {
-  hallName: "Chamkani Hall",
+  hallName: "My Hall",
   logoUrl: null,
 };
 

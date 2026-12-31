@@ -183,7 +183,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="flex min-h-screen items-center justify-center bg-[#f5f0e8]">
         <div className="flex flex-col items-center gap-3">
           <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#1e382b] border-t-transparent" />
-          <p className="text-sm font-semibold text-[#6c726d]">Loading Chamkani Portal...</p>
+          <p className="text-sm font-semibold text-[#6c726d]">Loading HallSphere...</p>
         </div>
       </div>
     );
@@ -216,7 +216,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen lg:h-screen lg:max-h-screen bg-[#f5f0e8] flex overflow-hidden">
       <GlassSidebar
-        brandTitle={brandSettings.hallName || "Chamkani Hall"}
+        brandTitle={brandSettings.hallName || "My Hall"}
         brandLogoUrl={brandSettings.logoUrl}
         brandIcon={Building2}
         navItems={visibleNavItems}

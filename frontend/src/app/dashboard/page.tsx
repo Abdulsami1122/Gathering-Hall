@@ -25,6 +25,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  Info,
   Plus,
   Receipt,
   RotateCcw,
@@ -33,14 +34,25 @@ import {
   Wallet,
 } from "lucide-react";
 
+const EMPTY_DASHBOARD_CARDS = [
+  { label: "GROSS BOOKING", icon: CreditCard, badgeBg: "bg-emerald-50 text-emerald-600 border-emerald-200/70" },
+  { label: "CASH RECEIVED", icon: Receipt, badgeBg: "bg-teal-50 text-teal-600 border-teal-200/70" },
+  { label: "WAIVED / DISCOUNTS", icon: Tag, badgeBg: "bg-rose-50 text-rose-500 border-rose-200/70" },
+  { label: "REMAINING BALANCE", icon: Clock, badgeBg: "bg-amber-50 text-amber-600 border-amber-200/70" },
+  { label: "REFUNDS ISSUED", icon: RotateCcw, badgeBg: "bg-orange-50 text-orange-600 border-orange-200/70" },
+  { label: "TOTAL BOOKINGS", icon: CalendarCheck2, badgeBg: "bg-indigo-50 text-indigo-600 border-indigo-200/70" },
+  { label: "UPCOMING EVENTS", icon: CalendarDays, badgeBg: "bg-sky-50 text-sky-600 border-sky-200/70" },
+  { label: "EXPENSES", icon: Wallet, badgeBg: "bg-pink-50 text-rose-600 border-pink-200/70" },
+];
+
 export default function OwnerOverviewPage() {
   const { hasPermission, brandSettings } = useAuth();
   const canAccessDashboard = hasPermission(STAFF_PERMISSIONS.DASHBOARD_ACCESS);
   const canManageBookings = hasPermission(STAFF_PERMISSIONS.MANAGE_BOOKINGS);
   const [todayStr, setTodayStr] = useState<string>(() => getKarachiToday());
   const [dateFilter, setDateFilter] = useState<DateFilterValue>(() => {
-    const t = getKarachiToday();
-    return { startDate: t, endDate: t };
+    const today = getKarachiToday();
+    return { startDate: today, endDate: today };
   });
   const [dateBasis, setDateBasis] = useState<"auto" | "event" | "created">("auto");
   const [activeTab, setActiveTab] = useState<"overview" | "graph">("overview");
@@ -50,7 +62,11 @@ export default function OwnerOverviewPage() {
   // Automatically reset dashboard date filter to the new day when Asia/Karachi crosses midnight
   useKarachiMidnightReset((newToday) => {
     setTodayStr(newToday);
-    setDateFilter({ startDate: newToday, endDate: newToday });
+    setDateFilter((current) =>
+      current.startDate || current.endDate
+        ? { startDate: newToday, endDate: newToday }
+        : current
+    );
     setDateBasis("auto");
   });
 
@@ -69,11 +85,106 @@ export default function OwnerOverviewPage() {
       );
       return res as OwnerOverview;
     },
-    enabled: canAccessDashboard,
+    enabled: canAccessDashboard && hasDateFilter,
   });
 
   if (!canAccessDashboard) {
     return <PermissionGuard required={STAFF_PERMISSIONS.DASHBOARD_ACCESS} title="Dashboard Access Restricted">{null}</PermissionGuard>;
+  }
+
+  if (!hasDateFilter) {
+    return (
+      <div className="space-y-4 select-none font-sans">
+        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 animate-overview-in">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <h1 className="text-xl sm:text-2xl font-bold text-[#1f2421] tracking-tight leading-none">
+              Dashboard
+            </h1>
+            <div className="inline-flex items-center rounded-xl border border-[#e5ded4] bg-[#ebe3d7]/75 p-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("overview")}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  activeTab === "overview"
+                    ? "bg-white text-[#1f2421] shadow-2xs"
+                    : "text-[#6c675f] hover:text-[#1f2421]"
+                }`}
+              >
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("graph")}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  activeTab === "graph"
+                    ? "bg-white text-[#1f2421] shadow-2xs"
+                    : "text-[#6c675f] hover:text-[#1f2421]"
+                }`}
+              >
+                Graph
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <DateRangeFilter
+              value={dateFilter}
+              onChange={setDateFilter}
+              placeholder="Select date"
+              align="right"
+            />
+            <div
+              role="status"
+              className="flex items-center gap-2.5 rounded-xl border border-[#c7c9f8] bg-[#f0f1fa] px-3 py-2"
+            >
+              <Info className="h-5 w-5 shrink-0 text-[#24252b]" />
+              <div>
+                <p className="text-xs font-semibold text-[#24252b]">Pick a date range</p>
+                <p className="text-[11px] text-[#494a50]">
+                  Figures will show here once a date range is selected.
+                </p>
+              </div>
+            </div>
+            {canManageBookings && (
+              <Link
+                href="/dashboard/bookings"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1e382b] hover:bg-[#162a20] px-3.5 py-2 text-xs font-semibold text-white transition-all duration-200 shadow-xs active:scale-[0.98]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>New booking</span>
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#e5ded4] bg-[#faf7f2] p-3.5 sm:p-4 shadow-2xs animate-overview-in">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {EMPTY_DASHBOARD_CARDS.map((card) => {
+              const Icon = card.icon;
+              return (
+                <div
+                  key={card.label}
+                  className="rounded-xl border border-[#e5ded4] bg-white p-4 shadow-[0_1px_2px_rgba(60,48,28,0.04)] min-h-[112px] flex flex-col justify-between"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#5c554b] leading-snug">
+                      {card.label}
+                    </span>
+                    <span className={`h-8 w-8 rounded-lg border flex items-center justify-center shrink-0 ${card.badgeBg}`}>
+                      <Icon className="h-4 w-4" />
+                    </span>
+                  </div>
+                  <p className="mt-2.5 text-xl font-bold text-[#1f2421] tabular-nums tracking-tight leading-tight">
+                    —
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+      </div>
+    );
   }
 
   if (isLoading) {
@@ -467,7 +578,7 @@ export default function OwnerOverviewPage() {
                         {formatEventTypeLabel(todayEvent.eventType || "BARAT")}, {todayEvent.customerName}
                       </h3>
                       <p className="text-xs text-white/75 font-normal mt-0.5">
-                        {todayEvent.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                        {todayEvent.hall?.name || brandSettings.hallName || "My Hall"}
                         {hasDateFilter && todayEvent.eventDate ? ` • ${todayEvent.eventDate}` : ""}
                       </p>
                     </div>
@@ -606,7 +717,7 @@ export default function OwnerOverviewPage() {
                               {evt.customerName}
                             </p>
                             <p className="text-[11px] text-[#6c675f] truncate mt-0.5">
-                              {evt.hall?.name || brandSettings.hallName || "Chamkani Hall"} · {isNight ? "Night" : "Day"} ·{" "}
+                              {evt.hall?.name || brandSettings.hallName || "My Hall"} · {isNight ? "Night" : "Day"} ·{" "}
                               {formatEventTypeLabel(evt.eventType || "BARAT")}
                               {activeBasis === "created" && evt.eventDate ? ` · Event: ${evt.eventDate}` : ""}
                             </p>

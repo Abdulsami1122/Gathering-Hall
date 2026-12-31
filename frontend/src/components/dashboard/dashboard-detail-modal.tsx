@@ -185,7 +185,7 @@ function DashboardDetailModalContent({
       const res = await bookingApi.getAll(params);
       return (res as { bookings: Booking[] }).bookings || [];
     },
-    enabled: Boolean(cardKey && isBookingCard),
+    enabled: Boolean(cardKey && isBookingCard && hasModalDateFilter),
     retry: false,
   });
 
@@ -204,7 +204,7 @@ function DashboardDetailModalContent({
       });
       return res as unknown as { payments: Payment[]; waivers?: WaiverRecord[] };
     },
-    enabled: Boolean(cardKey && isPaymentOrWaiverCard),
+    enabled: Boolean(cardKey && isPaymentOrWaiverCard && hasModalDateFilter),
     retry: false,
   });
 
@@ -221,12 +221,13 @@ function DashboardDetailModalContent({
       });
       return (res as unknown as { refunds: RefundRecord[] }).refunds || [];
     },
-    enabled: Boolean(cardKey && isRefundCard),
+    enabled: Boolean(cardKey && isRefundCard && hasModalDateFilter),
     retry: false,
   });
 
   const rawRows: DetailRow[] = useMemo(() => {
     if (!cardKey || cardKey === "expenses") return [];
+    if (!hasModalDateFilter) return [];
 
     if (isBookingCard) {
       const list = bookingsQuery.data || [];
@@ -298,7 +299,7 @@ function DashboardDetailModalContent({
     }
 
     return [];
-  }, [cardKey, isBookingCard, bookingsQuery.data, paymentsQuery.data, refundsQuery.data]);
+  }, [cardKey, hasModalDateFilter, isBookingCard, bookingsQuery.data, paymentsQuery.data, refundsQuery.data]);
 
   const filteredAndSortedRows = useMemo(() => {
     const q = search.trim().toLowerCase();

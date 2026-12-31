@@ -933,7 +933,7 @@ export default function SuperAdminOwnersPage() {
 
               {supportOwner.phone && (
                 <a
-                  href={`https://wa.me/${supportOwner.phone.replace(/[^0-9]/g, "")}?text=Hello%20${encodeURIComponent(supportOwner.name)},%20this%20is%20Chamkani%20Hall%20Management%20Support.`}
+                  href={`https://wa.me/${supportOwner.phone.replace(/[^0-9]/g, "")}?text=Hello%20${encodeURIComponent(supportOwner.name)},%20this%20is%20HallSphere%20Support.`}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center justify-between p-3 rounded-xl border border-[#cce5d6] bg-[#eaf5ef]/70 hover:bg-[#eaf5ef] transition"
@@ -952,7 +952,7 @@ export default function SuperAdminOwnersPage() {
               )}
 
               <a
-                href={`mailto:${supportOwner.email}?subject=Chamkani%20Hall%20Owner%20Support`}
+                href={`mailto:${supportOwner.email}?subject=HallSphere%20Owner%20Support`}
                 className="flex items-center justify-between p-3 rounded-xl border border-[#e5ded4] bg-white hover:bg-[#faf7f2] transition"
               >
                 <div className="flex items-center gap-2.5">

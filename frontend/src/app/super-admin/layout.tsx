@@ -75,7 +75,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   return (
     <div className="min-h-screen lg:h-screen lg:max-h-screen bg-[#f5f0e8] flex overflow-hidden">
       <GlassSidebar
-        brandTitle="Chamkani Admin"
+        brandTitle="HallSphere Admin"
         brandIcon={ShieldCheck}
         navItems={NAV_ITEMS}
         pathname={pathname}
@@ -111,7 +111,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
               <Menu className="h-5 w-5" />
             </button>
             <span className="text-sm font-extrabold text-[#1f2421] tracking-tight truncate">
-              Chamkani Admin
+              HallSphere Admin
             </span>
           </div>
         </header>

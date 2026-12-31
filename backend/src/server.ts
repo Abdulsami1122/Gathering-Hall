@@ -9,7 +9,7 @@ const PORT = env.PORT;
 
 async function bootstrap() {
   console.log("\n==================================================");
-  console.log(" Chamkani Gathering Hall — Backend Server");
+  console.log(" HallSphere — Backend Server");
   console.log("==================================================");
 
   // Check Prisma database connectivity

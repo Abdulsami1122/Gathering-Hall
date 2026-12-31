@@ -2,9 +2,9 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Chamkani Gathering Hall",
-    short_name: "Chamkani Hall",
-    description: "Private marriage hall booking management system",
+    name: "HallSphere",
+    short_name: "HallSphere",
+    description: "Gathering hall booking management system",
     start_url: "/",
     display: "standalone",
     background_color: "#fbfbf9",

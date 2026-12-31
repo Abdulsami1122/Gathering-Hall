@@ -276,7 +276,7 @@ export default function OwnerBookingsPage() {
 
   // Single hall identity
   const singleHall = hallsData?.[0] || null;
-  const hallDisplayName = brandSettings.hallName || singleHall?.name || "Chamkani Hall";
+  const hallDisplayName = brandSettings.hallName || singleHall?.name || "My Hall";
 
   const emptyText = isSingleDay(createdDateFilter, getKarachiToday())
     ? "No bookings added today. Pick a date in the calendar to see older records."
@@ -2718,7 +2718,7 @@ export default function OwnerBookingsPage() {
                   </div>
                 </div>
                 <p className="text-[9px] text-[#7a6f60] text-center mt-6">
-                  This document serves as an official computer-generated statement issued by Chamkani Gathering Hall System.
+                  This document serves as an official computer-generated statement issued by HallSphere.
                 </p>
               </div>
             </div>

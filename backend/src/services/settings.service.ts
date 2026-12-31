@@ -15,10 +15,10 @@ export interface SystemSettingsDto {
 }
 
 const DEFAULT_SYSTEM_SETTINGS = {
-  platformName: "Chamkani Gathering Hall Management",
+  platformName: "HallSphere",
   supportPhone: "+92 300 1234567",
   supportWhatsApp: "+92 300 1234567",
-  supportEmail: "support@chamkani-halls.com",
+  supportEmail: "support@hallsphere.com",
   maintenanceMode: false,
   instantHallApproval: true,
   minPasswordLength: 6,
@@ -64,10 +64,10 @@ export class SettingsService {
     await prisma.$executeRawUnsafe(`
       CREATE TABLE IF NOT EXISTS "system_settings" (
         "id" TEXT NOT NULL PRIMARY KEY,
-        "platformName" TEXT NOT NULL DEFAULT 'Chamkani Gathering Hall Management',
+        "platformName" TEXT NOT NULL DEFAULT 'HallSphere',
         "supportPhone" TEXT NOT NULL DEFAULT '+92 300 1234567',
         "supportWhatsApp" TEXT NOT NULL DEFAULT '+92 300 1234567',
-        "supportEmail" TEXT NOT NULL DEFAULT 'support@chamkani-halls.com',
+        "supportEmail" TEXT NOT NULL DEFAULT 'support@hallsphere.com',
         "maintenanceMode" BOOLEAN NOT NULL DEFAULT false,
         "instantHallApproval" BOOLEAN NOT NULL DEFAULT true,
         "minPasswordLength" INTEGER NOT NULL DEFAULT 6,

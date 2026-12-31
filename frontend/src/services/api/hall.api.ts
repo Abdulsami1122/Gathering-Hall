@@ -63,7 +63,7 @@ export async function ensureOwnerHall(hallName: string): Promise<string> {
   const created = (await hallApi.create({
     name: hallName.trim() || "My Hall",
     city: "Peshawar",
-    area: "Chamkani",
+    area: "Not specified",
     address: "Main Venue Address",
     capacity: 500,
     priceWeekday: 150000,

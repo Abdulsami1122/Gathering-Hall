@@ -1,4 +1,4 @@
-# Chamkani Gathering Hall
+# HallSphere
 
 A hall booking and event management platform built with Next.js 16, Supabase, and Tailwind CSS.
 

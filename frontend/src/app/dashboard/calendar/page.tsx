@@ -247,7 +247,7 @@ export default function AvailabilityCalendarPage() {
 
   // Single Hall Identity
   const singleHall = hallsData?.[0] || null;
-  const hallDisplayName = brandSettings.hallName || singleHall?.name || "Chamkani Hall";
+  const hallDisplayName = brandSettings.hallName || singleHall?.name || "My Hall";
   const activeHallId = singleHall?.id || "ALL";
 
   useEffect(() => {
@@ -2092,7 +2092,7 @@ export default function AvailabilityCalendarPage() {
                   </div>
                 </div>
                 <p className="text-[9px] text-[#7a7368] text-center mt-6">
-                  This document serves as an official computer-generated reservation confirmation issued by Chamkani Gathering Hall System.
+                  This document serves as an official computer-generated reservation confirmation issued by HallSphere.
                 </p>
               </div>
             </div>

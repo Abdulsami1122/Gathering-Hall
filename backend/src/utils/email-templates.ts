@@ -52,7 +52,7 @@ function layout(opts: { preheader: string; heading: string; body: string; cta?: 
 <tr><td align="center">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #e5ded4;border-radius:16px;overflow:hidden">
     <tr><td style="background:#1e382b;padding:20px 28px">
-      <span style="color:#fbbf24;font-size:12px;font-weight:700;letter-spacing:4px">CHAMKANI</span>
+      <span style="color:#fbbf24;font-size:12px;font-weight:700;letter-spacing:4px">HALLSPHERE</span>
       <span style="color:#fde68a;font-size:12px;letter-spacing:3px">&nbsp;•&nbsp;GATHERING HALL</span>
     </td></tr>
     <tr><td style="padding:28px">
@@ -68,7 +68,7 @@ function layout(opts: { preheader: string; heading: string; body: string; cta?: 
     </td></tr>
     <tr><td style="padding:16px 28px;border-top:1px solid #efe9e0;font-size:12px;color:#7a6f60;line-height:1.6">
       ${supportLine ? `Need help? ${supportLine}<br>` : ""}
-      You are receiving this email because an account was created with this address on Chamkani Gathering Hall.
+      You are receiving this email because an account was created with this address on HallSphere.
     </td></tr>
   </table>
 </td></tr>
@@ -81,7 +81,7 @@ const p = (t: string) => `<p style="margin:0 0 12px">${t}</p>`;
 export function trialWelcomeEmail(name: string, trialEndsAt: Date, support?: SupportContacts) {
   const ends = formatPkDate(trialEndsAt);
   return {
-    subject: "Welcome to Chamkani Gathering Hall: your 7-day free trial has started",
+    subject: "Welcome to HallSphere: your 7-day free trial has started",
     html: layout({
       preheader: `Your free trial is active until ${ends}.`,
       heading: `Welcome, ${name}!`,
@@ -120,7 +120,7 @@ export function trialExpiredEmail(name: string, support?: SupportContacts) {
       preheader: "Choose a plan to continue.",
       heading: `${name}, your free trial has ended`,
       body:
-        p("Thank you for trying Chamkani Gathering Hall. Your 7-day free trial has now ended.") +
+        p("Thank you for trying HallSphere. Your 7-day free trial has now ended.") +
         p("Your data is safe. Choose a plan or message us on WhatsApp and we'll help you continue right away."),
       cta: { label: "Choose a plan", url: loginUrl() },
       support,

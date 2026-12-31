@@ -599,7 +599,6 @@ export default function OwnerCustomersPage() {
       {selectedCustomerId && (
         <div
           className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 no-print"
-          onClick={() => setSelectedCustomerId(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -801,7 +800,7 @@ export default function OwnerCustomersPage() {
 
                                   <td className="px-4 py-3">
                                     <div className="font-semibold text-[#1f2421]">
-                                      {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                                      {b.hall?.name || brandSettings.hallName || "My Hall"}
                                     </div>
                                     <div className="text-[11px] text-[#7a6f60] font-mono">
                                       {b.bookingNumber} · {formatEventTypeLabel(b.eventType)}
@@ -1018,7 +1017,6 @@ export default function OwnerCustomersPage() {
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto print:static print:block print:bg-transparent print:backdrop-blur-none print:p-0 print:overflow-visible"
-          onClick={() => setPrintModalCustomerId(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1084,7 +1082,7 @@ export default function OwnerCustomersPage() {
                         )}
                         <div>
                           <h2 className="text-2xl font-serif text-[#1f2421] uppercase tracking-tight font-normal">
-                            {brandSettings.hallName || "CHAMKANI GATHERING HALL"}
+                            {brandSettings.hallName || "HALLSPHERE"}
                           </h2>
                           <p className="text-xs font-bold text-[#7a6f60] uppercase tracking-wider mt-0.5">
                             Official Banquet & Event Reservations Management
@@ -1186,7 +1184,7 @@ export default function OwnerCustomersPage() {
                                 </span>
                               </td>
                               <td className="px-3 py-2.5 font-semibold text-[#1f2421]">
-                                {b.hall?.name || brandSettings.hallName || "Chamkani Hall"}
+                                {b.hall?.name || brandSettings.hallName || "My Hall"}
                               </td>
                               <td className="px-3 py-2.5 text-[#7a6f60]">
                                 {formatEventTypeLabel(b.eventType)}

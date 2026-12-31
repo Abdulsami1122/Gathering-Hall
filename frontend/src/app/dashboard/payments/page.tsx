@@ -336,7 +336,7 @@ export default function OwnerPaymentsPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h4 className="font-semibold text-xs text-[#1f2421]">{p.booking?.customerName || "Customer"}</h4>
-                      <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || brandSettings.hallName || "Chamkani Hall"}</p>
+                      <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || brandSettings.hallName || "My Hall"}</p>
                       <p className="font-mono text-[11px] text-[#7a6f60] mt-0.5">
                         Booking: {p.booking?.bookingNumber || "—"} · Ref: {refStr}
                       </p>
@@ -409,7 +409,7 @@ export default function OwnerPaymentsPage() {
                       </td>
                       <td className="px-4 py-4">
                         <p className="font-semibold text-xs text-[#1f2421]">{p.booking?.customerName || "Customer"}</p>
-                        <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || brandSettings.hallName || "Chamkani Hall"}</p>
+                        <p className="text-[11px] text-[#7a6f60] font-medium">{p.booking?.hall?.name || brandSettings.hallName || "My Hall"}</p>
                       </td>
                       <td className="px-4 py-4 whitespace-nowrap">
                         <span className="rounded-md bg-white border border-[#d6cec3] px-2.5 py-1 text-[11px] font-semibold text-[#1f2421]">
@@ -867,7 +867,7 @@ export default function OwnerPaymentsPage() {
               <div className="flex items-start justify-between">
                 <div>
                   <h2 className="text-2xl font-serif font-bold text-[#1e382b] uppercase tracking-tight">
-                    {selectedPayment.booking?.hall?.name || brandSettings.hallName || "CHAMKANI GATHERING HALL"}
+                    {selectedPayment.booking?.hall?.name || brandSettings.hallName || "HALLSPHERE"}
                   </h2>
                   <p className="text-xs font-bold text-[#7a6f60] uppercase tracking-wider mt-0.5">
                     Official Payment Installment Receipt
@@ -926,7 +926,7 @@ export default function OwnerPaymentsPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#7a6f60] font-medium">Hall Venue:</span>
-                  <span className="font-semibold text-[#1f2421]">{selectedPayment.booking?.hall?.name || brandSettings.hallName || "Chamkani Hall"}</span>
+                  <span className="font-semibold text-[#1f2421]">{selectedPayment.booking?.hall?.name || brandSettings.hallName || "My Hall"}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#7a6f60] font-medium">Payment Date:</span>
@@ -985,7 +985,7 @@ export default function OwnerPaymentsPage() {
                   </div>
                 </div>
                 <p className="text-[9px] text-[#7a6f60] text-center mt-6">
-                  This document serves as an official payment voucher receipt issued by Chamkani Gathering Hall System.
+                  This document serves as an official payment voucher receipt issued by HallSphere.
                 </p>
               </div>
             </div>

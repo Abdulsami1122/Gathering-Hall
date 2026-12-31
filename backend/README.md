@@ -1,4 +1,4 @@
-# Backend - Chamkani Gathering Hall (PostgreSQL & pgAdmin 4)
+# HallSphere Backend (PostgreSQL & pgAdmin 4)
 
 This directory contains the PostgreSQL database schema, migration script for pgAdmin 4, backend API server with JWT Auth, Cloudinary configuration, and administrative seed scripts.
 

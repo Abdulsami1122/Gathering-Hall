@@ -30,7 +30,7 @@ router.post("/test-email", async (req, res, next) => {
     const to = adminNotifyAddress();
     const ok = await sendMail({
       to,
-      subject: "Test email from Chamkani Gathering Hall",
+      subject: "Test email from HallSphere",
       html: "<p>Your email settings work. Welcome, trial-reminder and new-owner alert emails will be delivered from this address.</p>",
       text: "Your email settings work.",
       template: "TEST_EMAIL",

@@ -26,6 +26,7 @@ import {
   X,
   HelpCircle,
   MessageCircle,
+  Building2,
 } from "lucide-react";
 
 interface SlidingAuthCardProps {
@@ -71,7 +72,8 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
 
   // Sign Up Form State
   const [signUpForm, setSignUpForm] = useState({
-    name: "",
+    ownerName: "",
+    hallName: "",
     email: "",
     phone: "",
     password: "",
@@ -172,7 +174,8 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
 
     try {
       await authApi.register({
-        name: signUpForm.name,
+        name: signUpForm.ownerName,
+        hallName: signUpForm.hallName,
         email: signUpForm.email,
         phone: signUpForm.phone,
         password: signUpForm.password,
@@ -184,7 +187,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
       setSignInPassword("");
       setSignInError(null);
       setSignInNotice("Account created successfully! Enter your email and password to sign in.");
-      setSignUpForm({ name: "", email: "", phone: "", password: "", confirmPassword: "" });
+      setSignUpForm({ ownerName: "", hallName: "", email: "", phone: "", password: "", confirmPassword: "" });
       setIsSignUp(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please check your information.";
@@ -233,7 +236,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
             {/* Crisp, Sharp Gathering Hall Photograph covering Full Half Screen */}
             <img
               src={isSignUp ? "/images/gathering-hall-2.jpg" : "/images/gathering-hall.jpg"}
-              alt="Chamkani Gathering Hall Banquet"
+              alt="HallSphere banquet hall"
               className="absolute inset-0 w-full h-full object-cover object-center scale-[1.02] transition-all duration-700"
               style={{
                 imageRendering: "-webkit-optimize-contrast",
@@ -261,7 +264,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-2.5">
                   <span className="text-xs font-bold uppercase tracking-[0.3em] text-amber-400 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                    CHAMKANI
+                    HALLSPHERE
                   </span>
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#f59e0b]" />
                   <span className="text-xs uppercase tracking-[0.2em] text-amber-200/90 font-semibold drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
@@ -365,7 +368,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
       <div className="md:hidden relative w-full h-56 sm:h-64 overflow-hidden bg-[#180a03] shrink-0">
         <img
           src={isSignUp ? "/images/gathering-hall-2.jpg" : "/images/gathering-hall.jpg"}
-          alt="Chamkani Gathering Hall Banquet"
+          alt="HallSphere banquet hall"
           className="absolute inset-0 w-full h-full object-cover object-center transition-all duration-700"
           style={{
             imageRendering: "-webkit-optimize-contrast",
@@ -380,7 +383,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
           {/* Top Subtitle */}
           <div className="flex items-center justify-center gap-2">
             <span className="text-[10px] font-bold uppercase tracking-[0.3em] text-amber-400 drop-shadow">
-              CHAMKANI
+              HALLSPHERE
             </span>
             <span className="h-1 w-1 rounded-full bg-amber-400" />
             <span className="text-[10px] uppercase tracking-[0.2em] text-amber-200/90 font-semibold drop-shadow">
@@ -411,7 +414,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               className="mt-1 text-xs text-amber-100/90 max-w-xs mx-auto"
             >
               {isSignUp
-                ? "Register your banquet hall to join Chamkani network."
+                ? "Register your banquet hall with HallSphere."
                 : "Your halls, reservations, and customer bookings."}
             </RevealText>
           </div>
@@ -574,7 +577,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
           {/* Toggle Link to Sign Up */}
           <div className="mt-5 text-center pt-3.5 border-t border-[#e5ded4]">
             <p className="text-xs sm:text-sm font-medium text-[#6c726d]">
-              New to CHAMKANI?{" "}
+              New to HallSphere?{" "}
               <button
                 type="button"
                 onClick={() => {
@@ -592,7 +595,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
           {/* Mobile Support Footer */}
           {hasSupport && (
             <div className="md:hidden mt-5 pt-3 border-t border-[#e5ded4] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6c726d]">
-              <span className="font-semibold text-[#1f2421]">Gathering Hall Management</span>
+              <span className="font-semibold text-[#1f2421]">HallSphere</span>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 {support.supportEmail && (
                   <a href={`mailto:${support.supportEmail}`} className="inline-flex items-center gap-1 text-[#1e382b] hover:underline">
@@ -648,7 +651,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               <p className="text-xs sm:text-sm font-medium text-[#6c726d] mb-4">
                 {trialMode
                   ? "Create your account and use every feature free for 7 days, starting the first time you sign in. No payment needed."
-                  : "Register your hall business to join the Chamkani network."}
+                  : "Register your hall business with HallSphere."}
               </p>
 
               {signUpError && (
@@ -659,22 +662,41 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
               )}
 
               <form onSubmit={handleSignUp} className="space-y-2.5">
-                {/* Name Input */}
+                {/* Owner Name Input */}
                 <div>
-                  <label className="block text-xs font-bold text-[#1f2421] mb-1" htmlFor="signup-name">
-                    Full Name / Business Name
+                  <label className="block text-xs font-bold text-[#1f2421] mb-1" htmlFor="signup-owner-name">
+                    Owner Name
                   </label>
                   <div className="relative">
                     <input
-                      id="signup-name"
+                      id="signup-owner-name"
                       type="text"
                       required
-                      value={signUpForm.name}
-                      onChange={(e) => setSignUpForm({ ...signUpForm, name: e.target.value })}
+                      value={signUpForm.ownerName}
+                      onChange={(e) => setSignUpForm({ ...signUpForm, ownerName: e.target.value })}
                       placeholder="Haji Malik Khan"
                       className="w-full bg-[#faf7f2] rounded-xl border border-[#d6cec3] py-2 pl-3.5 pr-9 text-xs sm:text-sm font-medium text-[#1f2421] placeholder:text-[#8c938d] placeholder:font-normal focus:border-[#1e382b] focus:outline-none focus:ring-1 focus:ring-[#1e382b] transition shadow-xs"
                     />
                     <User className="absolute right-3.5 top-2.5 h-4 w-4 text-[#8c938d] pointer-events-none" />
+                  </div>
+                </div>
+
+                {/* Hall Name Input */}
+                <div>
+                  <label className="block text-xs font-bold text-[#1f2421] mb-1" htmlFor="signup-hall-name">
+                    Hall Name
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="signup-hall-name"
+                      type="text"
+                      required
+                      value={signUpForm.hallName}
+                      onChange={(e) => setSignUpForm({ ...signUpForm, hallName: e.target.value })}
+                      placeholder="e.g. Royal Banquet Hall"
+                      className="w-full bg-[#faf7f2] rounded-xl border border-[#d6cec3] py-2 pl-3.5 pr-9 text-xs sm:text-sm font-medium text-[#1f2421] placeholder:text-[#8c938d] placeholder:font-normal focus:border-[#1e382b] focus:outline-none focus:ring-1 focus:ring-[#1e382b] transition shadow-xs"
+                    />
+                    <Building2 className="absolute right-3.5 top-2.5 h-4 w-4 text-[#8c938d] pointer-events-none" />
                   </div>
                 </div>
 
@@ -854,7 +876,7 @@ export default function SlidingAuthCard({ initialMode = "signin" }: SlidingAuthC
         </div>
 
         <p className="text-xs sm:text-sm text-[#6c726d] leading-relaxed mb-4">
-          For security reasons in the Chamkani Gathering Hall system, password resets are handled directly through system administrators.
+          For security reasons in HallSphere, password resets are handled directly through system administrators.
         </p>
 
         <div className="rounded-xl bg-[#faf7f2] p-4 border border-[#e5ded4] text-xs sm:text-sm space-y-2">
